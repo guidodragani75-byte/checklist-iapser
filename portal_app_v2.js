@@ -8819,6 +8819,7 @@ window.actualizarFichaLateralMaqueta = actualizarFichaLateralMaqueta;
  * Calcula dinámicamente y actualiza los 4 KPIs superiores de avance del plan
  */
 function actualizarKPIsPlanMaqueta() {
+  actualizarBarraAvanceTiempoCiclo();
   const allEsts = Object.values(AppState.establecimientos);
   const totalSedesUniverso = allEsts.length || 452;
   const metaSedesAcordadas = PLAN_HYS_CONFIG.META_SEDES_ANUAL || 370;
@@ -9491,12 +9492,68 @@ const CICLO_MESES_ANUAL = [
   { key: '2027-01', cod: '01', anio: 2027, mes: 1, label: 'Ene 27', nombre: 'Enero' },
   { key: '2027-02', cod: '02', anio: 2027, mes: 2, label: 'Feb 27', nombre: 'Febrero' },
   { key: '2027-03', cod: '03', anio: 2027, mes: 3, label: 'Mar 27', nombre: 'Marzo' },
-  { key: '2027-04', cod: '04', anio: 2027, mes: 4, label: 'Abr 27', nombre: 'Abril' },
-  { key: '2027-05', cod: '05', anio: 2027, mes: 5, label: 'May 27', nombre: 'Mayo' },
-  { key: '2027-06', cod: '06', anio: 2027, mes: 6, label: 'Jun 27', nombre: 'Junio' },
-  { key: '2027-07', cod: '07', anio: 2027, mes: 7, label: 'Jul 27', nombre: 'Julio' },
-  { key: '2027-08', cod: '08', anio: 2027, mes: 8, label: 'Ago 27', nombre: 'Agosto' }
+  { key: '2027-04', cod: '04', anio: 2027, mes: 4, label: 'Abr 27', nombre: 'Abril' }
 ];
+
+/**
+ * Actualiza la barra de avance en el tiempo del ciclo Sep 2026 – Abr 2027 (inclusive)
+ */
+function actualizarBarraAvanceTiempoCiclo() {
+  const fillEl = document.getElementById('ciclo-tiempo-bar-fill');
+  const pctEl = document.getElementById('ciclo-tiempo-pct');
+  const diasEl = document.getElementById('ciclo-tiempo-dias');
+  const mesActualEl = document.getElementById('ciclo-tiempo-mes-actual');
+  const hitosEl = document.getElementById('ciclo-tiempo-hitos');
+  if (!fillEl || !pctEl) return;
+
+  const inicio = new Date(2026, 8, 1, 0, 0, 0); // 1 Sep 2026
+  const fin = new Date(2027, 3, 30, 23, 59, 59); // 30 Abr 2027 (inclusive)
+  const ahora = new Date();
+
+  const msPorDia = 24 * 60 * 60 * 1000;
+  const totalMs = fin.getTime() - inicio.getTime();
+  const transcurridoMs = Math.max(0, Math.min(totalMs, ahora.getTime() - inicio.getTime()));
+  const pct = (transcurridoMs / totalMs) * 100;
+
+  const diasTotales = Math.round(totalMs / msPorDia);
+  const diasTranscurridos = Math.min(diasTotales, Math.max(0, Math.floor((ahora.getTime() - inicio.getTime()) / msPorDia) + (ahora >= inicio ? 1 : 0)));
+  const diasRestantes = Math.max(0, diasTotales - diasTranscurridos);
+
+  fillEl.style.width = `${pct.toFixed(1)}%`;
+  pctEl.textContent = `${pct.toFixed(1)}%`;
+  if (diasEl) {
+    diasEl.textContent = `${diasTranscurridos} / ${diasTotales} días · ${diasRestantes} restantes`;
+  }
+
+  const anioHoy = ahora.getFullYear();
+  const mesHoy = ahora.getMonth() + 1;
+  const idxMesActual = CICLO_MESES_ANUAL.findIndex(m => m.anio === anioHoy && m.mes === mesHoy);
+
+  if (mesActualEl) {
+    if (ahora < inicio) {
+      mesActualEl.textContent = 'Ciclo aún no iniciado';
+    } else if (ahora > fin) {
+      mesActualEl.textContent = 'Ciclo finalizado (30/04/2027)';
+    } else if (idxMesActual >= 0) {
+      const mObj = CICLO_MESES_ANUAL[idxMesActual];
+      mesActualEl.innerHTML = `Mes en curso: <strong style="color:#0F4C5C;">${mObj.nombre} ${mObj.anio}</strong> (M${idxMesActual} · ${idxMesActual + 1} de ${CICLO_MESES_ANUAL.length})`;
+    }
+  }
+
+  if (hitosEl) {
+    const periodoHoy = anioHoy * 100 + mesHoy;
+    hitosEl.innerHTML = CICLO_MESES_ANUAL.map((m, idx) => {
+      const pM = m.anio * 100 + m.mes;
+      const esActual = (idx === idxMesActual);
+      const esPasado = pM < periodoHoy;
+      const color = esActual ? '#0F4C5C' : (esPasado ? '#0284c7' : '#94a3b8');
+      const weight = esActual ? '700' : (esPasado ? '600' : '400');
+      const bg = esActual ? 'background:#E3EDEF;border-radius:3px;padding:1px 0;' : 'padding:1px 0;';
+      return `<div style="color:${color};font-weight:${weight};${bg}" title="${m.nombre} ${m.anio} (M${idx})">${m.label}</div>`;
+    }).join('');
+  }
+}
+window.actualizarBarraAvanceTiempoCiclo = actualizarBarraAvanceTiempoCiclo;
 const MESES_PREVIOS_2026 = [
   { key: '2026-04', cod: '04', anio: 2026, mes: 4, label: 'Abr 26', nombre: 'Abril' },
   { key: '2026-05', cod: '05', anio: 2026, mes: 5, label: 'May 26', nombre: 'Mayo' },
@@ -9614,11 +9671,11 @@ function calcularMetricasPlanAnual(periodoKey = 'ciclo') {
   allEsts.forEach(est => {
     const acts = obtenerActividadesDeSede(est) || [];
 
-    // Actividades que corresponden al Plan Anual Oficial (Ciclo Sep 2026 - Ago 2027)
+    // Actividades que corresponden al Plan Oficial (Ciclo Sep 2026 - Abr 2027 inclusive)
     const actsDelCiclo = acts.filter(a => {
       const fInfo = extraerMesAnioActividad(a);
       if (!fInfo.anio || !fInfo.mes) return false;
-      return (fInfo.anio === 2026 && fInfo.mes >= 9) || (fInfo.anio === 2027 && fInfo.mes <= 8);
+      return (fInfo.anio === 2026 && fInfo.mes >= 9) || (fInfo.anio === 2027 && fInfo.mes <= 4);
     });
 
     const fEstInfo = est.fecha ? parsearAnioMesCliente(est.fecha) : null;
@@ -9722,7 +9779,7 @@ function calcularMetricasPlanAnual(periodoKey = 'ciclo') {
       // Evaluar si coincide con el período seleccionado (periodoKey)
       let coincidePeriodo = false;
       if (periodoKey === 'ciclo') {
-        coincidePeriodo = (fInfo.anio === 2026 && fInfo.mes >= 9) || (fInfo.anio === 2027 && fInfo.mes <= 8);
+        coincidePeriodo = (fInfo.anio === 2026 && fInfo.mes >= 9) || (fInfo.anio === 2027 && fInfo.mes <= 4);
       } else if (periodoKey === 'todos' || periodoKey === '2026_completo') {
         coincidePeriodo = (fInfo.anio === 2026);
       } else if (periodoKey.includes('-')) {
@@ -9772,7 +9829,7 @@ function calcularMetricasPlanAnual(periodoKey = 'ciclo') {
     // Contar sedes por organismo en el período
     const sedeEnPeriodo = acts.some(a => {
       const fInfo = extraerMesAnioActividad(a);
-      if (periodoKey === 'ciclo') return (fInfo.anio === 2026 && fInfo.mes >= 9) || (fInfo.anio === 2027 && fInfo.mes <= 8);
+      if (periodoKey === 'ciclo') return (fInfo.anio === 2026 && fInfo.mes >= 9) || (fInfo.anio === 2027 && fInfo.mes <= 4);
       if (periodoKey === 'todos' || periodoKey === '2026_completo') return (fInfo.anio === 2026);
       if (periodoKey.includes('-')) {
         const parts = periodoKey.split('-');
@@ -9809,7 +9866,7 @@ function calcularMetricasPlanAnual(periodoKey = 'ciclo') {
   const ahora = new Date();
   let mesesTranscurridos = (ahora.getFullYear() - 2026) * 12 + (ahora.getMonth() + 1) - 8;
   if (mesesTranscurridos < 1) mesesTranscurridos = 1;
-  if (mesesTranscurridos > 12) mesesTranscurridos = 12;
+  if (mesesTranscurridos > CICLO_MESES_ANUAL.length) mesesTranscurridos = CICLO_MESES_ANUAL.length;
 
   const metaEsperadaALaFecha = mesesTranscurridos * PLAN_HYS_CONFIG.META_SEDES_MENSUAL;
   const desvioTemporal = stockSedesConsumido - metaEsperadaALaFecha;
@@ -10106,23 +10163,24 @@ function renderChartAvanceSedes(data) {
     chartAvanceSedesInstance.destroy();
   }
 
+  const totalMeses = CICLO_MESES_ANUAL.length;
   const labels = CICLO_MESES_ANUAL.map(m => m.label);
   const sedesRealesMes = CICLO_MESES_ANUAL.map(m => data.timelineSedesMes[m.key] ? data.timelineSedesMes[m.key].size : 0);
-  const metaMensualSedes = new Array(12).fill(30);
+  const metaMensualSedes = new Array(totalMeses).fill(30);
 
   const ahora = new Date();
   let mesesTranscurridos = (ahora.getFullYear() - 2026) * 12 + (ahora.getMonth() + 1) - 8;
   if (mesesTranscurridos < 1) mesesTranscurridos = 1;
-  if (mesesTranscurridos > 12) mesesTranscurridos = 12;
+  if (mesesTranscurridos > totalMeses) mesesTranscurridos = totalMeses;
 
   const sedesAcum = [];
   const metaAcum = [];
   let sumSedes = 0;
   let sumMeta = 0;
 
-  for (let i = 0; i < 12; i++) {
+  for (let i = 0; i < totalMeses; i++) {
     sumMeta += 30;
-    metaAcum.push(i === 11 ? 370 : sumMeta);
+    metaAcum.push(i === totalMeses - 1 ? 370 : sumMeta);
     if (i < mesesTranscurridos) {
       sumSedes += sedesRealesMes[i];
       sedesAcum.push(sumSedes);
@@ -10253,23 +10311,25 @@ function renderChartAvanceAcciones(data) {
     chartAvanceAccionesInstance.destroy();
   }
 
+  const totalMeses = CICLO_MESES_ANUAL.length;
   const labels = CICLO_MESES_ANUAL.map(m => m.label);
   const cvRealesMes = CICLO_MESES_ANUAL.map(m => (data.timelineVisitasMes && data.timelineVisitasMes[m.key]) || 0);
-  const metaMensualVisitas = new Array(12).fill(Math.round(PLAN_HYS_CONFIG.META_VISITAS_ANUAL / 12)); // ~83
+  const metaMensualVal = Math.round(PLAN_HYS_CONFIG.META_VISITAS_ANUAL / totalMeses);
+  const metaMensualVisitas = new Array(totalMeses).fill(metaMensualVal);
 
   const ahora = new Date();
   let mesesTranscurridos = (ahora.getFullYear() - 2026) * 12 + (ahora.getMonth() + 1) - 8;
   if (mesesTranscurridos < 1) mesesTranscurridos = 1;
-  if (mesesTranscurridos > 12) mesesTranscurridos = 12;
+  if (mesesTranscurridos > totalMeses) mesesTranscurridos = totalMeses;
 
   const cvAcum = [];
   const metaAcumVisitas = [];
   let sumCv = 0;
   let sumMeta = 0;
 
-  for (let i = 0; i < 12; i++) {
-    sumMeta += Math.round(PLAN_HYS_CONFIG.META_VISITAS_ANUAL / 12);
-    metaAcumVisitas.push(i === 11 ? 1000 : sumMeta);
+  for (let i = 0; i < totalMeses; i++) {
+    sumMeta += metaMensualVal;
+    metaAcumVisitas.push(i === totalMeses - 1 ? 1000 : sumMeta);
     if (i < mesesTranscurridos) {
       sumCv += cvRealesMes[i];
       cvAcum.push(sumCv);
@@ -10591,7 +10651,7 @@ function renderTablaResumenMensualHyS(data) {
   const ahora = new Date();
   let mesesTranscurridos = (ahora.getFullYear() - 2026) * 12 + (ahora.getMonth() + 1) - 8;
   if (mesesTranscurridos < 1) mesesTranscurridos = 1;
-  if (mesesTranscurridos > 12) mesesTranscurridos = 12;
+  if (mesesTranscurridos > CICLO_MESES_ANUAL.length) mesesTranscurridos = CICLO_MESES_ANUAL.length;
 
   let acumSedes = 0;
   let acumMeta = 0;
@@ -10801,7 +10861,7 @@ function actualizarVistaMetricas(periodoKey = 'ciclo') {
 
   let periodoLabel = 'Período';
   if (periodoKey === 'ciclo') {
-    periodoLabel = 'Ciclo Plan Anual Oficial (Sep 26 – Ago 27)';
+    periodoLabel = 'Ciclo Plan Oficial (Sep 26 – Abr 27)';
   } else if (periodoKey === 'todos' || periodoKey === '2026_completo') {
     periodoLabel = 'Año Calendario 2026 Completo (Ene - Dic 2026)';
   } else if (mActualObj) {
@@ -11887,7 +11947,7 @@ function actualizarSelectorMesesSedes() {
         if (!sedesPorMesAnio[fInfo.key]) sedesPorMesAnio[fInfo.key] = new Set();
         sedesPorMesAnio[fInfo.key].add(e.id);
       }
-      if ((fInfo.anio === 2026 && fInfo.mes >= 9) || (fInfo.anio === 2027 && fInfo.mes <= 8)) {
+      if ((fInfo.anio === 2026 && fInfo.mes >= 9) || (fInfo.anio === 2027 && fInfo.mes <= 4)) {
         sedesVistasEnCiclo.add(e.id);
       }
     });
@@ -11917,13 +11977,13 @@ function actualizarSelectorMesesSedes() {
     const cantCiclo = sedesVistasEnCiclo.size;
     const optCiclo = document.createElement('option');
     optCiclo.value = 'ciclo';
-    optCiclo.textContent = `🗓️ Ciclo Plan Anual (Sep 26 – Ago 27) [Oficial] (${cantCiclo} sedes intervenidas)`;
+    optCiclo.textContent = `🗓️ Ciclo Plan (Sep 26 – Abr 27) [Oficial] (${cantCiclo} sedes intervenidas)`;
     if (currentMetricasVal === 'ciclo') optCiclo.selected = true;
     selectMetricas.appendChild(optCiclo);
 
-    // Meses del Plan Anual Oficial (Sep 2026 – Ago 2027)
+    // Meses del Plan Oficial (Sep 2026 – Abr 2027 inclusive)
     const optGroupCiclo = document.createElement('optgroup');
-    optGroupCiclo.label = 'Meses del Plan Anual Oficial (Sep 2026 – Ago 2027)';
+    optGroupCiclo.label = 'Meses del Plan Oficial (Sep 2026 – Abr 2027 inclusive)';
     CICLO_MESES_ANUAL.forEach(mObj => {
       const count = sedesPorMesAnio[mObj.key] ? sedesPorMesAnio[mObj.key].size : 0;
       const opt = document.createElement('option');
@@ -12292,15 +12352,108 @@ document.addEventListener('click', function(e) {
 // ==================== EXPORTACIÓN Y DESCARGA EN LOTE .ZIP ====================
 
 /**
+ * Dispara la descarga en el navegador y muestra el modal de confirmación con links directos
+ */
+function procesarRespuestaZip(json, contextoLabel) {
+  if (json.multiPart && Array.isArray(json.partes)) {
+    mostrarToast(`✓ Paquete grande (${json.cantArchivos} archivos). Descargando ${json.partes.length} volúmenes ZIP...`);
+    json.partes.forEach((p, idx) => {
+      setTimeout(() => {
+        const link = document.createElement('a');
+        link.href = p.downloadUrl;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        link.download = p.fileName;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+      }, idx * 700);
+    });
+  } else if (json.downloadUrl) {
+    mostrarToast(`✓ Paquete ZIP generado (${json.cantArchivos} archivos, ${json.tamanoMb} MB). Iniciando descarga...`);
+    const link = document.createElement('a');
+    link.href = json.downloadUrl;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.download = json.fileName || 'Informes_HyS_IAPSER.zip';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  }
+  mostrarModalResultadoZip(json, contextoLabel);
+}
+
+/**
+ * Muestra el modal con el detalle del ZIP generado y botones directos de descarga y Drive
+ */
+function mostrarModalResultadoZip(json, contextoLabel) {
+  const modal = document.getElementById('modal-resultado-zip');
+  const sub = document.getElementById('zip-modal-subtitulo');
+  const body = document.getElementById('zip-modal-body');
+  if (!modal || !body) return;
+
+  if (sub) {
+    sub.textContent = contextoLabel || 'Archivo comprimido generado en Google Drive';
+  }
+
+  const archivos = (json.multiPart && Array.isArray(json.partes))
+    ? json.partes
+    : [{
+        fileName: json.fileName || 'Informes_HyS_IAPSER.zip',
+        downloadUrl: json.downloadUrl,
+        viewUrl: json.viewUrl,
+        cantArchivos: json.cantArchivos,
+        tamanoMb: json.tamanoMb
+      }];
+
+  body.innerHTML = archivos.map((item, idx) => `
+    <div style="background:#F7F8F6;border:1px solid var(--border-table);border-radius:4px;padding:12px 14px;display:flex;flex-direction:column;gap:10px;">
+      <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;">
+        <div>
+          <div style="font-weight:700;font-size:13px;color:var(--text-main);word-break:break-all;">
+            <i class="fa-solid fa-file-zipper" style="color:#0F4C5C;margin-right:6px;"></i>${escapeHtml(item.fileName || ('Paquete_' + (idx + 1) + '.zip'))}
+          </div>
+          <div style="font-size:11.5px;color:var(--text-muted);margin-top:3px;">
+            ${item.cantArchivos || 0} archivo(s) incluidos${item.tamanoMb ? ` · ${item.tamanoMb} MB` : ''}
+          </div>
+        </div>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        ${item.downloadUrl ? `
+          <a href="${item.downloadUrl}" target="_blank" rel="noopener noreferrer" download="${escapeHtml(item.fileName || 'Informes_HyS_IAPSER.zip')}" class="btn-action-primary" style="text-decoration:none;font-size:12px;padding:6px 12px;">
+            <i class="fa-solid fa-download"></i> Descargar ZIP en tu PC
+          </a>
+        ` : ''}
+        ${item.viewUrl ? `
+          <a href="${item.viewUrl}" target="_blank" rel="noopener noreferrer" class="chip" style="text-decoration:none;font-size:12px;padding:6px 12px;font-weight:600;color:#0F4C5C;">
+            <i class="fa-brands fa-google-drive"></i> Ver en Google Drive
+          </a>
+        ` : ''}
+      </div>
+    </div>
+  `).join('');
+
+  modal.classList.remove('hidden');
+  modal.style.display = 'flex';
+}
+window.mostrarModalResultadoZip = mostrarModalResultadoZip;
+
+/**
  * Descarga el paquete ZIP de documentos del mes actualmente seleccionado
  */
 async function descargarZipMesSeleccionado() {
   const btn = document.getElementById('btn-descargar-zip-mes');
-  let mesVal = AppState.filtroMes;
+  const filtroOriginal = AppState.filtroMes;
+  let mesVal = filtroOriginal;
   if (!mesVal || mesVal === 'todos') {
     mesVal = '09'; // Default septiembre si está en 'todos'
   }
   const anioVal = (document.getElementById('filtro-anio-global')?.value || AppState.matrizAnio || '2026').trim();
+  const mesIdx = parseInt(mesVal, 10) - 1;
+  const mesNombre = (MESES_NOMBRES && MESES_NOMBRES[mesIdx]) ? MESES_NOMBRES[mesIdx] : mesVal;
+  const contextoLabel = (!filtroOriginal || filtroOriginal === 'todos')
+    ? `Período: ${mesNombre} ${anioVal} (por defecto al estar en "Todo el año")`
+    : `Período: ${mesNombre} ${anioVal}`;
 
   const originalHtml = btn ? btn.innerHTML : '';
   if (btn) {
@@ -12308,7 +12461,7 @@ async function descargarZipMesSeleccionado() {
     btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Generando ZIP...`;
   }
 
-  mostrarToast(`Generando archivo ZIP en Google Drive... Esto puede demorar unos segundos.`);
+  mostrarToast(`Generando archivo ZIP de ${mesNombre} ${anioVal} en Google Drive...`);
 
   try {
     const webhookUrl = getWebhookUrl();
@@ -12317,29 +12470,7 @@ async function descargarZipMesSeleccionado() {
     const json = await res.json();
 
     if (json && json.status === 'success') {
-      if (json.multiPart && Array.isArray(json.partes)) {
-        mostrarToast(`✓ Paquete grande (${json.cantArchivos} archivos). Descargando ${json.partes.length} volúmenes ZIP...`);
-        json.partes.forEach((p, idx) => {
-          setTimeout(() => {
-            const link = document.createElement('a');
-            link.href = p.downloadUrl;
-            link.target = '_blank';
-            link.download = p.fileName;
-            document.body.appendChild(link);
-            link.click();
-            document.body.removeChild(link);
-          }, idx * 700);
-        });
-      } else if (json.downloadUrl) {
-        mostrarToast(`✓ Paquete ZIP generado (${json.cantArchivos} archivos, ${json.tamanoMb} MB). Iniciando descarga...`);
-        const link = document.createElement('a');
-        link.href = json.downloadUrl;
-        link.target = '_blank';
-        link.download = json.fileName || 'Informes_HyS_IAPSER.zip';
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-      }
+      procesarRespuestaZip(json, contextoLabel);
     } else if (json && json.status === 'empty') {
       mostrarToast(`ℹ️ ${json.message || 'No se encontraron documentos en este mes para comprimir.'}`);
     } else {
@@ -12391,29 +12522,7 @@ async function descargarZipMesClave(monthKey, btnEl) {
     const json = await res.json();
 
     if (json && json.status === 'success') {
-      if (json.multiPart && Array.isArray(json.partes)) {
-        mostrarToast(`✓ Descargando ${json.partes.length} partes ZIP (${json.cantArchivos} archivos en total)...`);
-        json.partes.forEach((p, idx) => {
-          setTimeout(() => {
-            const link = document.createElement('a');
-            link.href = p.downloadUrl;
-            link.target = '_blank';
-            link.download = p.fileName;
-            document.body.appendChild(link);
-            link.click();
-            document.body.removeChild(link);
-          }, idx * 700);
-        });
-      } else if (json.downloadUrl) {
-        mostrarToast(`✓ Descargando ${json.fileName} (${json.cantArchivos} archivos, ${json.tamanoMb} MB)...`);
-        const link = document.createElement('a');
-        link.href = json.downloadUrl;
-        link.target = '_blank';
-        link.download = json.fileName;
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-      }
+      procesarRespuestaZip(json, `Período: ${mes}/${anio}`);
     } else if (json && json.status === 'empty') {
       mostrarToast(`ℹ️ No hay documentos registrados para ${mes}/${anio}.`);
     } else {
@@ -12450,14 +12559,7 @@ async function descargarZipSedeActual() {
     const json = await res.json();
 
     if (json && json.status === 'success' && json.downloadUrl) {
-      mostrarToast(`✓ Paquete ZIP de la sede generado (${json.cantArchivos} archivos). Descargando...`);
-      const link = document.createElement('a');
-      link.href = json.downloadUrl;
-      link.target = '_blank';
-      link.download = json.fileName;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
+      procesarRespuestaZip(json, `Sede: ${est.nombreEstablecimiento || est.id}`);
     } else if (json && json.status === 'empty') {
       mostrarToast(`ℹ️ Esta sede aún no tiene documentos técnicos para comprimir.`);
     } else {

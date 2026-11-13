@@ -995,7 +995,7 @@
       <div class="rail-admin">
         <div class="rail-admin-title">Administración</div>
         <a class="nav" href="#" onclick="abrirModalCarpetasMensuales(); return false;" title="Abrir carpetas mensuales y por organismo en Google Drive">
-          <i class="fa-solid fa-folder-open" style="width:18px;margin-right:6px;color:#F9A825;"></i> Carpetas en Drive
+          <i class="fa-solid fa-folder-open" style="width:18px;margin-right:6px;color:#F9A825;"></i> Carpetas mensuales
         </a>
         <a class="nav" href="#" onclick="abrirModalConfiguracion(); return false;">
           <i class="fa-solid fa-cloud-arrow-up" style="width:18px;margin-right:6px;opacity:0.85;"></i> Conexión y Drive
@@ -1042,6 +1042,31 @@
     <!-- ==================== VISTA 1: SEDES (MAQUETA OFICIAL) ==================== -->
     <div id="vista-sedes" class="vista-modulo" style="display:flex;flex-direction:column;flex:1;">
 
+      <!-- Barra de Avance en el Tiempo del Ciclo (Sep 2026 – Abr 2027 inclusive) -->
+      <section aria-label="Plazo del Ciclo HyS" id="barra-tiempo-ciclo-panel" style="background:#fff;border-bottom:1px solid var(--border-table);padding:12px 22px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:8px;">
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+            <span style="display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;color:#0F4C5C;text-transform:uppercase;letter-spacing:0.3px;">
+              <i class="fa-regular fa-clock"></i> Avance en el tiempo del ciclo
+            </span>
+            <span class="chip" style="background:#E3EDEF;border-color:#C4DDE2;color:#0F4C5C;font-size:11px;font-weight:700;padding:2px 8px;min-height:auto;">
+              Sep 2026 – Abr 2027 (inclusive · 8 meses)
+            </span>
+            <span id="ciclo-tiempo-mes-actual" style="font-size:12px;color:var(--text-muted);font-weight:500;">Calculando...</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:12px;font-size:12px;">
+            <span id="ciclo-tiempo-dias" style="color:var(--text-muted);font-family:'IBM Plex Mono', monospace;">— / — días</span>
+            <span id="ciclo-tiempo-pct" style="font-weight:700;color:#0F4C5C;font-family:'IBM Plex Mono', monospace;font-size:13px;">0.0%</span>
+          </div>
+        </div>
+        <div style="position:relative;height:10px;background:#E3E5E1;border-radius:3px;overflow:hidden;">
+          <div id="ciclo-tiempo-bar-fill" style="height:100%;width:0%;background:linear-gradient(90deg, #0F4C5C 0%, #0284c7 100%);transition:width 0.4s ease;border-radius:3px;"></div>
+        </div>
+        <div id="ciclo-tiempo-hitos" style="display:grid;grid-template-columns:repeat(8, 1fr);gap:2px;margin-top:6px;font-size:10.5px;color:var(--text-muted);text-align:center;">
+          <!-- Se renderizan los 8 hitos mensuales dinámicamente -->
+        </div>
+      </section>
+
       <!-- Franja de KPIs de Avance del Plan (Estilo IAPSER Gerenciadas) -->
       <section aria-label="Avance y Metas del Plan" class="kpis">
         
@@ -1050,7 +1075,7 @@
           <div>
             <div class="kpi-label" style="display:flex; justify-content:space-between;">
               <span>SEDES OBJETIVO · META 370</span>
-              <span style="color:var(--primary); font-weight:600;">Sep 26 – Ago 27</span>
+              <span style="color:var(--primary); font-weight:600;">Sep 26 – Abr 27</span>
             </div>
             <div class="kpi-val">
               <span id="kpi-cobertura-num">0</span>
@@ -1090,7 +1115,7 @@
           <div>
             <div class="kpi-label" style="display:flex; justify-content:space-between;">
               <span>VISITAS ESTIMADAS (CV) · META 1.000</span>
-              <span style="color:var(--primary); font-weight:600;">1 Año</span>
+              <span style="color:var(--primary); font-weight:600;">Sep 26 – Abr 27</span>
             </div>
             <div class="kpi-val">
               <span id="kpi-visitas-stock-num">0</span>
@@ -1472,11 +1497,11 @@
       <div style="display:flex;align-items:flex-start;justify-content:space-between;margin-bottom:18px;flex-wrap:wrap;gap:14px;">
         <div>
           <div style="display:flex;align-items:center;gap:10px;">
-            <h2 style="font-size:20px;font-weight:700;margin:0;color:var(--text-main);">Tablero de Cumplimiento Anual HyS</h2>
-            <span class="badge-stock badge-stock-meta">Ciclo Sep 2026 – Ago 2027</span>
+            <h2 style="font-size:20px;font-weight:700;margin:0;color:var(--text-main);">Tablero de Cumplimiento HyS</h2>
+            <span class="badge-stock badge-stock-meta">Ciclo Sep 2026 – Abr 2027</span>
           </div>
           <div style="font-size:13px;color:var(--text-muted);margin-top:3px;">
-            Monitoreo oficial: <strong>370 establecimientos acordados</strong> con servicios · Bolsa de <strong>1.000 acciones/año</strong> · Cadencia: <strong>25 a 30 sedes/mes</strong>.
+            Monitoreo oficial: <strong>370 establecimientos acordados</strong> con servicios · Bolsa de <strong>1.000 acciones</strong> · Cadencia: <strong>25 a 30 sedes/mes</strong>.
           </div>
         </div>
 
@@ -1484,8 +1509,8 @@
           <label style="font-size:12px;font-weight:600;color:var(--text-muted);display:flex;align-items:center;gap:8px;">
             Período:
             <select id="metricas-filtro-mes" class="input-clean" onchange="actualizarVistaMetricas(this.value)" style="font-weight:600;min-width:240px;">
-              <option value="ciclo" selected>🗓️ Ciclo Plan Anual (Sep 26 – Ago 27) [Oficial]</option>
-              <optgroup label="Meses del Plan Anual Oficial (Sep 2026 – Ago 2027)">
+              <option value="ciclo" selected>🗓️ Ciclo Plan (Sep 26 – Abr 27) [Oficial]</option>
+              <optgroup label="Meses del Plan Oficial (Sep 2026 – Abr 2027 inclusive)">
                 <option value="2026-09">Sep 26 - Septiembre 2026 (Inicio de Plan)</option>
                 <option value="2026-10">Oct 26 - Octubre 2026</option>
                 <option value="2026-11">Nov 26 - Noviembre 2026</option>
@@ -1493,11 +1518,7 @@
                 <option value="2027-01">Ene 27 - Enero 2027</option>
                 <option value="2027-02">Feb 27 - Febrero 2027</option>
                 <option value="2027-03">Mar 27 - Marzo 2027</option>
-                <option value="2027-04">Abr 27 - Abril 2027</option>
-                <option value="2027-05">May 27 - Mayo 2027</option>
-                <option value="2027-06">Jun 27 - Junio 2027</option>
-                <option value="2027-07">Jul 27 - Julio 2027</option>
-                <option value="2027-08">Ago 27 - Agosto 2027</option>
+                <option value="2027-04">Abr 27 - Abril 2027 (Cierre de Ciclo)</option>
               </optgroup>
               <optgroup label="Relevamientos Previos 2026 (Pre-Plan Sep 2026)">
                 <option value="2026-04">Abr 26 - Abril 2026</option>
@@ -1553,7 +1574,7 @@
           <div>
             <div class="stat-header">
               <span class="stat-title">Stock Sedes Acordadas</span>
-              <span class="badge" style="background:#E3EDEF; color:#0F4C5C; border:1px solid #C4DDE2; font-size:11px; font-weight:600;">Sep 26 – Ago 27</span>
+              <span class="badge" style="background:#E3EDEF; color:#0F4C5C; border:1px solid #C4DDE2; font-size:11px; font-weight:600;">Sep 26 – Abr 27</span>
             </div>
             <div class="stat-number">
               <span id="kpi-sedes-consumidas">0</span>
@@ -1711,7 +1732,7 @@
       <div class="chart-panel">
         <div class="chart-header">
           <div>
-            <div class="chart-title" id="lblTituloChartSedes">Avance de Sedes Relevadas vs Meta Programada (Ciclo Sep 2026 – Ago 2027)</div>
+            <div class="chart-title" id="lblTituloChartSedes">Avance de Sedes Relevadas vs Meta Programada (Ciclo Sep 2026 – Abr 2027)</div>
             <div class="chart-subtitle" id="lblSubtituloChartSedes">Monitoreo de establecimientos relevados respecto a la meta de cadencia (25-30 sedes/mes) y meta contractual acumulada (370 sedes)</div>
           </div>
           <div style="display:flex; gap:8px; align-items:center;">
@@ -2823,6 +2844,34 @@
 
     <div style="padding:12px 20px;background:#F7F8F6;border-top:1px solid var(--border-table);display:flex;justify-content:flex-end;">
       <button type="button" class="chip" onclick="cerrarModal('modal-carpetas-mensuales')">Cerrar</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL: RESULTADO DE DESCARGA ZIP -->
+<div id="modal-resultado-zip" class="modal-backdrop hidden" style="display:none;">
+  <div class="modal-window" style="width:540px;max-width:95vw;">
+    <div class="modal-head">
+      <div style="display:flex;align-items:center;gap:10px;">
+        <i class="fa-solid fa-file-zipper" style="color:#0F4C5C;font-size:20px;"></i>
+        <div>
+          <h3 style="margin:0;">Paquete ZIP listo</h3>
+          <div id="zip-modal-subtitulo" style="font-size:11px;color:var(--rail-muted);">Archivo comprimido generado en Google Drive</div>
+        </div>
+      </div>
+      <button type="button" class="modal-close-btn" onclick="cerrarModal('modal-resultado-zip')">&times;</button>
+    </div>
+
+    <div id="zip-modal-body" style="padding:18px 20px;display:flex;flex-direction:column;gap:12px;max-height:420px;overflow-y:auto;">
+      <!-- Se completa dinámicamente -->
+    </div>
+
+    <div style="padding:12px 20px;background:#F7F8F6;border-top:1px solid var(--border-table);display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+      <span style="font-size:11px;color:var(--text-muted);">
+        <i class="fa-solid fa-circle-info" style="color:var(--primary);margin-right:4px;"></i>
+        Se descarga en tu carpeta <strong>Descargas</strong> del navegador y queda respaldado en Drive (<code>Exportaciones_ZIP</code>).
+      </span>
+      <button type="button" class="chip" onclick="cerrarModal('modal-resultado-zip')">Cerrar</button>
     </div>
   </div>
 </div>
