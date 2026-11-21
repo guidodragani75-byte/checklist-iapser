@@ -11372,8 +11372,27 @@ function generarReporteMensualPdf(mesParam, anioParam, tipoReporte = null) {
         border-radius: 0 !important;
       }
       .no-print { display: none !important; }
-      tr { page-break-inside: avoid; }
-      .bloque-firma { page-break-inside: avoid; }
+      .report-table thead { display: table-header-group; }
+      tr { page-break-inside: avoid; break-inside: avoid; }
+      .bloque-firma { page-break-inside: avoid; break-inside: avoid; }
+    }
+    .print-layout {
+      width: 100%;
+      border-collapse: collapse;
+      border: 0;
+    }
+    .print-layout > thead {
+      display: table-header-group;
+    }
+    .print-layout > thead > tr > td,
+    .print-layout > tbody > tr > td {
+      padding: 0;
+      border: 0;
+      background: transparent;
+      vertical-align: top;
+    }
+    .print-layout-header-cell {
+      padding-bottom: 14px !important;
     }
     .report-table {
       width: 100%;
@@ -11414,20 +11433,29 @@ function generarReporteMensualPdf(mesParam, anioParam, tipoReporte = null) {
   </div>
 
   <div class="page-sheet">
-    <!-- Encabezado Membrete Oficial Colonia Suiza: Distribución Extremo a Extremo -->
-    <div style="display:flex;justify-content:space-between;align-items:center;width:100%;padding-bottom:12px;margin-bottom:12px;border-bottom:2px solid #0F4C5C;">
-      <div style="display:flex;align-items:center;">
-        <img src="${logoCS}" style="height:62px;width:auto;display:block;" alt="Colonia Suiza" />
-      </div>
-      <div style="display:flex;align-items:center;justify-content:flex-end;">
-        <img src="${contactoCS}" style="height:46px;width:auto;display:block;" alt="Contacto Colonia Suiza" />
-      </div>
-    </div>
-
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:18px;font-size:11.5px;color:#475569;">
-      <span style="font-weight:700;color:#0F4C5C;text-transform:uppercase;letter-spacing:0.5px;">Gestión de Prevención y Seguridad Laboral</span>
-      <span style="font-style:italic;">Paraná, Entre Ríos · ${fechaEmisionSoloFecha}</span>
-    </div>
+    <table class="print-layout">
+      <thead>
+        <tr>
+          <td class="print-layout-header-cell">
+            <!-- Encabezado Membrete Oficial Colonia Suiza (repetido en cada hoja) -->
+            <div style="display:flex;justify-content:space-between;align-items:center;width:100%;padding-bottom:12px;border-bottom:2px solid #0F4C5C;">
+              <div style="display:flex;align-items:center;">
+                <img src="${logoCS}" style="height:62px;width:auto;display:block;" alt="Colonia Suiza" />
+              </div>
+              <div style="display:flex;align-items:center;justify-content:flex-end;">
+                <img src="${contactoCS}" style="height:46px;width:auto;display:block;" alt="Contacto Colonia Suiza" />
+              </div>
+            </div>
+          </td>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:18px;font-size:11.5px;color:#475569;">
+              <span style="font-weight:700;color:#0F4C5C;text-transform:uppercase;letter-spacing:0.5px;">Gestión de Prevención y Seguridad Laboral</span>
+              <span style="font-style:italic;">Buenos Aires · ${fechaEmisionSoloFecha}</span>
+            </div>
 
     <!-- Cuerpo de la Nota Oficial -->
     <div style="font-size:13px;line-height:1.6;color:#1E293B;margin-bottom:16px;">
@@ -11486,6 +11514,10 @@ function generarReporteMensualPdf(mesParam, anioParam, tipoReporte = null) {
         <div style="font-size:11px;color:#475569;">Colonia Suiza</div>
       </div>
     </div>
+          </td>
+        </tr>
+      </tbody>
+    </table>
   </div>
 
   <script>
