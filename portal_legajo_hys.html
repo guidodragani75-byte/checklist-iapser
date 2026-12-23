@@ -879,6 +879,111 @@
       overflow: hidden;
       text-overflow: ellipsis;
     }
+    .fast-item-sede-bar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 8px;
+      border-radius: 3px;
+      font-size: 11px;
+      border: 1px solid #C4DDE2;
+      background: #F0F7F9;
+      color: #0F4C5C;
+      flex-wrap: wrap;
+    }
+    .fast-item-sede-bar.sede-auto {
+      background: #ECFDF5;
+      border-color: #A7F3D0;
+      color: #065F46;
+    }
+    .fast-item-sede-bar select {
+      flex: 1;
+      min-width: 180px;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 3px 6px;
+      border: 1px solid rgba(15, 76, 92, 0.25);
+      border-radius: 3px;
+      background: #ffffff;
+      color: var(--text-main);
+    }
+
+    /* Vista Previa de Documentos y Visor Ampliado (igual a IAPSER Gerenciadas) */
+    .preview-thumb-box {
+      position: relative;
+      width: 56px;
+      height: 72px;
+      flex: none;
+      border: 1px solid #B9BEB8;
+      border-radius: 3px;
+      background: #F0F1EE;
+      overflow: hidden;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+    .preview-thumb-box:hover {
+      border-color: #0F4C5C;
+      box-shadow: 0 2px 6px rgba(15, 76, 92, 0.2);
+    }
+    .preview-thumb-box img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .preview-page-badge {
+      position: absolute;
+      bottom: 2px;
+      right: 2px;
+      background: rgba(23, 32, 42, 0.85);
+      color: #fff;
+      font-family: var(--font-mono, monospace);
+      font-size: 9.5px;
+      font-weight: 600;
+      padding: 1px 4px;
+      border-radius: 2px;
+      line-height: 1.2;
+    }
+    .preview-zoom-hint {
+      position: absolute;
+      inset: 0;
+      background: rgba(15, 76, 92, 0.55);
+      color: #fff;
+      font-size: 16px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      opacity: 0;
+      transition: opacity 0.15s ease;
+    }
+    .preview-thumb-box:hover .preview-zoom-hint {
+      opacity: 1;
+    }
+    .visor-toolbar-btn {
+      background: #232F3E;
+      color: #fff;
+      border: 1px solid #3A4B5C;
+      border-radius: 3px;
+      padding: 6px 12px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-family: inherit;
+    }
+    .visor-toolbar-btn:hover:not(:disabled) {
+      background: #0F4C5C;
+      border-color: #56D4E8;
+    }
+    .visor-toolbar-btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
 
     /* Panel Lateral Colapsable */
     .side.collapsed {
@@ -2332,15 +2437,23 @@
           <div style="font-size:11px;color:var(--text-muted);margin-top:2px;">Soporta PDF, Word, Excel o imágenes (hasta 25 MB)</div>
         </div>
 
-        <div id="file-selected-info" style="display:none;align-items:center;justify-content:space-between;padding:10px 14px;background:#E3EDEF;border:1.5px solid #C9D6DA;margin-top:8px;border-radius:3px;">
-          <div style="display:flex;align-items:center;gap:10px;">
-            <i class="fa-solid fa-file-pdf" style="color:var(--alert);font-size:22px;"></i>
-            <div>
-              <div id="file-name-display" style="font-size:12.5px;font-weight:700;color:var(--text-main);">archivo.pdf</div>
-              <div id="file-size-display" style="font-size:11px;color:var(--text-muted);">0 KB</div>
+        <div id="file-selected-info" style="display:none;align-items:center;justify-content:space-between;gap:12px;padding:10px 14px;background:#E3EDEF;border:1.5px solid #C9D6DA;margin-top:8px;border-radius:3px;">
+          <div style="display:flex;align-items:center;gap:12px;min-width:0;flex:1;">
+            <div class="preview-thumb-box" id="thumbBoxIndividual" onclick="abrirVisorDesdeModalIndividual()" title="Hacé clic para ampliar la vista previa">
+              <img id="imgPreviewIndividual" src="" alt="Vista previa" style="display:none;">
+              <span id="iconPreviewIndividual" style="font-size:22px;">📄</span>
+              <span class="preview-page-badge" id="badgePaginasIndividual" style="display:none;">1 pág</span>
+              <div class="preview-zoom-hint">🔍</div>
+            </div>
+            <div style="min-width:0;flex:1;">
+              <div id="file-name-display" style="font-size:12.5px;font-weight:700;color:var(--text-main);word-break:break-all;">archivo.pdf</div>
+              <div id="file-size-display" style="font-size:11px;color:var(--text-muted);margin-top:2px;">0 KB</div>
+              <button type="button" onclick="abrirVisorDesdeModalIndividual()" style="margin-top:4px;background:none;border:none;color:#0F4C5C;font-size:11px;font-weight:700;cursor:pointer;text-decoration:underline;padding:0;display:inline-flex;align-items:center;gap:4px;">
+                🔍 Ver en pantalla grande
+              </button>
             </div>
           </div>
-          <button type="button" onclick="quitarArchivoSeleccionado()" style="border:none;background:none;color:var(--alert);cursor:pointer;font-weight:700;font-size:12px;display:flex;align-items:center;gap:4px;">
+          <button type="button" onclick="quitarArchivoSeleccionado()" style="border:none;background:none;color:var(--alert);cursor:pointer;font-weight:700;font-size:12px;display:flex;align-items:center;gap:4px;flex-shrink:0;">
             <i class="fa-solid fa-trash-can"></i> Quitar
           </button>
         </div>
@@ -2422,13 +2535,13 @@
 
 <!-- MODAL: SUBIDA RÁPIDA POR LOTE CON OCR (LÓGICA CLÁSICA RESTAURADA) -->
 <div id="modal-subida-rapida-general" class="modal-backdrop hidden" style="display:none;">
-  <div class="modal-window" style="width:880px;max-width:96vw;">
+  <div class="modal-window" style="width:940px;max-width:96vw;">
     <div class="modal-head">
       <div style="display:flex;align-items:center;gap:10px;">
         <i class="fa-solid fa-cloud-arrow-up" style="font-size:22px;color:var(--alert);"></i>
         <div>
-          <h3 style="margin:0;">Carga Libre por Establecimiento (Lote con OCR)</h3>
-          <div style="font-size:12px;color:var(--rail-muted);margin-top:2px;">Subí tus documentos: el OCR detecta el tipo de formulario y la fecha (DD/MM/AAAA)</div>
+          <h3 style="margin:0;">Carga Libre por Establecimiento (Lote con OCR / IA)</h3>
+          <div style="font-size:12px;color:var(--rail-muted);margin-top:2px;">Si el archivo identifica una sede (ej. #41), impactará automáticamente en esa sede; si no, usa la sede por defecto.</div>
         </div>
       </div>
       <button type="button" class="modal-close-btn" onclick="cerrarModal('modal-subida-rapida-general')">&times;</button>
@@ -3104,7 +3217,7 @@ Selección del calzado según actividad (construcción, talleres, industria alim
 <!-- ==================== SCRIPTS BASE Y LÓGICA DE APLICACIÓN ==================== -->
 <script src="datos_precargados_v2.js"></script>
 <script src="reporte_assets.js"></script>
-<script src="portal_app_v2.js?v=20261218_informe_adicionales"></script>
+<script src="portal_app_v2.js?v=20261223_consolidado_visor"></script>
 
 <script>
   // Control responsivo de menú móvil
@@ -3195,6 +3308,51 @@ Selección del calzado según actividad (construcción, talleres, industria alim
     }
   }
 </script>
+
+<!-- MODAL: VISOR AMPLIADO DE DOCUMENTOS (IMÁGENES Y PDF CON PAGINACIÓN Y ZOOM) -->
+<div class="modal-backdrop hidden" id="modalVisorDocumento" style="display:none; z-index:10050;" onclick="if(event.target===this) cerrarVisorDocumento()">
+  <div class="modal-window" style="width:1060px; max-width:96vw; height:92vh; max-height:92vh; background:#17202A; color:#fff; border:1px solid #2E3A46; display:flex; flex-direction:column;">
+    <div class="modal-head" style="background:#17202A; border-bottom:1px solid #2E3A46; padding:12px 20px; flex-wrap:wrap; gap:10px;">
+      <div style="display:flex; align-items:center; gap:10px; min-width:200px; flex:1;">
+        <span id="visorIconoTipo" style="font-size:20px;">📄</span>
+        <div style="min-width:0;">
+          <div id="visorTituloArchivo" style="font-size:14px; font-weight:600; color:#fff; word-break:break-all;">documento.pdf</div>
+          <div id="visorSubtituloArchivo" style="font-size:11px; color:#9FB0BC; font-family:var(--font-mono, monospace);"></div>
+        </div>
+      </div>
+
+      <!-- Controles de Paginación PDF -->
+      <div id="visorControlesPaginacion" style="display:none; align-items:center; gap:6px;">
+        <button type="button" class="visor-toolbar-btn" id="btnVisorPagAnt" onclick="cambiarPaginaVisor(-1)">← Anterior</button>
+        <span id="lblVisorPagina" style="font-family:var(--font-mono, monospace); font-size:12px; padding:0 8px; color:#D9DEE2;">Página 1 de 1</span>
+        <button type="button" class="visor-toolbar-btn" id="btnVisorPagSig" onclick="cambiarPaginaVisor(1)">Siguiente →</button>
+      </div>
+
+      <!-- Controles de Zoom -->
+      <div style="display:flex; align-items:center; gap:6px;">
+        <button type="button" class="visor-toolbar-btn" onclick="cambiarZoomVisor(-0.25)" title="Alejar">−</button>
+        <button type="button" class="visor-toolbar-btn" id="lblVisorZoom" onclick="resetZoomVisor()" title="Restablecer zoom">100%</button>
+        <button type="button" class="visor-toolbar-btn" onclick="cambiarZoomVisor(0.25)" title="Acercar">+</button>
+      </div>
+
+      <!-- Abrir en Nueva Pestaña y Cerrar -->
+      <div style="display:flex; align-items:center; gap:8px;">
+        <button type="button" class="visor-toolbar-btn" onclick="abrirVisorEnNuevaPestana()" style="background:#0F4C5C; border-color:#56D4E8;" title="Abrir el archivo original en una pestaña nueva del navegador">
+          Nueva pestaña ↗
+        </button>
+        <button type="button" class="visor-toolbar-btn" onclick="cerrarVisorDocumento()" title="Cerrar visor (Esc)">
+          ✕ Cerrar
+        </button>
+      </div>
+    </div>
+
+    <div id="visorBodyContainer" style="flex:1; display:flex; align-items:flex-start; justify-content:center; overflow:auto; background:#0E141B; padding:24px;">
+      <img id="visorImgElement" src="" alt="Vista ampliada" style="display:none; max-width:100%; height:auto; box-shadow:0 6px 24px rgba(0,0,0,0.5); transform-origin:top center; transition:transform 0.15s ease;">
+      <canvas id="visorPdfCanvas" style="display:none; box-shadow:0 6px 24px rgba(0,0,0,0.5); background:#fff;"></canvas>
+      <div id="visorMensajeError" style="display:none; color:#F5C6BC; background:#3B1D16; border:1px solid #A8470A; padding:20px; border-radius:4px; text-align:center; max-width:480px; margin:auto;"></div>
+    </div>
+  </div>
+</div>
 
 </body>
 </html>

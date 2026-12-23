@@ -3170,7 +3170,11 @@ function analizarDocumentoLegajoGeminiLocal_(p) {
     "Analizá este documento de Higiene y Seguridad Laboral (Argentina, ART IAPSER / Legajo Digital HyS).",
     infoExtra.length ? infoExtra.join(" | ") : "",
     "Devolvé SOLO un JSON válido con las claves exactas:",
-    '{"tipoActividad":"","fecha":"","confianza":"alta","motivo":""}',
+    '{"tipoActividad":"","actividadesIncluidas":[],"fecha":"","confianza":"alta","motivo":""}',
+    "",
+    'REGLA PARA DOCUMENTOS CONSOLIDADOS (MULTI-DOCUMENTO):',
+    '- Si el PDF reúne varios informes/estudios juntos (por ejemplo, tiene un ÍNDICE con Informe Técnico de HyS + Análisis de Agua + Estudio de Carga de Fuego), incluí TODOS los códigos detectados en "actividadesIncluidas" (array) y poné "informe_tecnico" como "tipoActividad" principal.',
+    '- Si el PDF contiene un solo documento, dejá "actividadesIncluidas" como array de 1 elemento (igual a "tipoActividad").',
     "",
     'REGLA CRÍTICA — DIFERENCIACIÓN ENTRE "constancia_visita" (CV) E "informe_tecnico" (INFORME):',
     '- "constancia_visita" (CV): Suele ser 1 sola hoja (excepcionalmente 2 si es frente/dorso breve). Es una constancia/acta breve de visita in situ donde el preventor/profesional deja asentado qué hizo o qué visitó en esa fecha, con datos básicos del establecimiento y firmas de las partes. NO tiene desarrollo extenso de gestión ni galería fotográfica.',
@@ -3242,6 +3246,18 @@ function analizarDocumentoLegajoGeminiLocal_(p) {
     simulacro: true, vigilancia_svcc: true
   };
   var tipoActividad = tiposValidos[data.tipoActividad] ? data.tipoActividad : "";
+  var actividadesIncluidas = [];
+  if (Array.isArray(data.actividadesIncluidas)) {
+    for (var ai = 0; ai < data.actividadesIncluidas.length; ai++) {
+      var cand = String(data.actividadesIncluidas[ai] || "");
+      if (tiposValidos[cand] && actividadesIncluidas.indexOf(cand) === -1) {
+        actividadesIncluidas.push(cand);
+      }
+    }
+  }
+  if (tipoActividad && actividadesIncluidas.indexOf(tipoActividad) === -1) {
+    actividadesIncluidas.unshift(tipoActividad);
+  }
   var fecha = "";
   if (/^\d{4}-\d{2}-\d{2}$/.test(String(data.fecha || ""))) {
     var yr = parseInt(String(data.fecha).slice(0, 4), 10);
@@ -3254,6 +3270,6 @@ function analizarDocumentoLegajoGeminiLocal_(p) {
     ok: true,
     source: "gemini",
     model: model,
-    data: { tipoActividad: tipoActividad, fecha: fecha, confianza: confianza, motivo: motivo }
+    data: { tipoActividad: tipoActividad, actividadesIncluidas: actividadesIncluidas, fecha: fecha, confianza: confianza, motivo: motivo }
   };
 }
