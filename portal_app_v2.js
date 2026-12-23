@@ -13615,3 +13615,603 @@ function imprimirHojaRutaLogistica() {
 }
 window.imprimirHojaRutaLogistica = imprimirHojaRutaLogistica;
 
+// ============================================================================
+// MÓDULO: INFORME "DETALLE SOBRE ADICIONALES HyS" DESDE EXCEL (.XLS / .XLSX)
+// ============================================================================
+const STORAGE_KEY_FIRMA_ADICIONALES = 'hys_firma_adicionales_custom_v1';
+let _adicionalesRawRows = [];
+let _adicionalesFileName = '';
+let _adicionalesOmitidasSinCuit = 0;
+
+function normalizarCuitExcel(val) {
+  if (val === null || val === undefined) return '';
+  if (typeof val === 'number') {
+    // Evitar notación científica o decimales .0 en CUITs numéricos de Excel
+    return Math.round(val).toString();
+  }
+  const str = String(val).trim();
+  // Si viene como "20045455735.0", quitar ".0"
+  if (/^\d+\.0+$/.test(str)) {
+    return str.replace(/\.0+$/, '');
+  }
+  return str;
+}
+
+function esFilaEncabezadoAdicionales(row) {
+  if (!row) return false;
+  const colA = String(row.cuit || '').toLowerCase().trim();
+  const colB = String(row.rs || '').toLowerCase().trim();
+  const pareceHeaderA = colA.includes('cuit') || colA.includes('cuil') || colA.includes('doc') || (!/\d/.test(colA) && colA.length > 0);
+  const pareceHeaderB = colB.includes('razon') || colB.includes('razón') || colB === 'rs' || colB === 'r.s.' || colB.includes('empresa') || colB.includes('empleador') || colB.includes('nombre');
+  return pareceHeaderA || pareceHeaderB;
+}
+
+function abrirModalInformeAdicionales() {
+  const modal = document.getElementById('modal-informe-adicionales');
+  if (!modal) return;
+
+  // Preseleccionar mes y año según filtro actual o fecha vigente
+  const mesesNombres = [
+    'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
+    'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'
+  ];
+  const selMes = document.getElementById('adic-mes');
+  const inpAnio = document.getElementById('adic-anio');
+
+  if (selMes) {
+    let idxMes = new Date().getMonth();
+    if (typeof AppState !== 'undefined' && AppState.filtroMes && AppState.filtroMes !== 'todos') {
+      const parsed = parseInt(AppState.filtroMes, 10);
+      if (!isNaN(parsed) && parsed >= 1 && parsed <= 12) idxMes = parsed - 1;
+    }
+    selMes.value = mesesNombres[idxMes] || 'Octubre';
+  }
+
+  if (inpAnio) {
+    let anioDef = new Date().getFullYear();
+    if (typeof AppState !== 'undefined' && AppState.filtroAnioGlobal && AppState.filtroAnioGlobal !== 'todos') {
+      const parsedAnio = parseInt(AppState.filtroAnioGlobal, 10);
+      if (!isNaN(parsedAnio)) anioDef = parsedAnio;
+    }
+    inpAnio.value = anioDef;
+  }
+
+  actualizarUIFirmaAdicionales();
+  onCambioFirmanteAdicionales();
+
+  modal.classList.remove('hidden');
+  modal.style.display = 'flex';
+}
+window.abrirModalInformeAdicionales = abrirModalInformeAdicionales;
+
+function onCambioFirmanteAdicionales() {
+  const sel = document.getElementById('adic-firmante-select');
+  const customWrap = document.getElementById('adic-firmante-custom-wrap');
+  const imgWrap = document.getElementById('adic-firma-img-wrap');
+  if (!sel) return;
+  const val = sel.value;
+  if (customWrap) customWrap.style.display = val === 'otro' ? 'block' : 'none';
+  if (imgWrap) imgWrap.style.display = (val === 'guido' || val === 'julieta') ? 'none' : 'block';
+}
+window.onCambioFirmanteAdicionales = onCambioFirmanteAdicionales;
+
+function actualizarUIFirmaAdicionales() {
+  const statusEl = document.getElementById('adic-firma-status');
+  const delBtn = document.getElementById('adic-firma-borrar-btn');
+  const saved = localStorage.getItem(STORAGE_KEY_FIRMA_ADICIONALES);
+  if (saved) {
+    if (statusEl) {
+      statusEl.textContent = 'Firma guardada ✓';
+      statusEl.style.color = '#15803D';
+      statusEl.style.fontWeight = '600';
+    }
+    if (delBtn) delBtn.style.display = 'inline-block';
+  } else {
+    if (statusEl) {
+      statusEl.textContent = 'Sin imagen';
+      statusEl.style.color = '#64748B';
+      statusEl.style.fontWeight = '400';
+    }
+    if (delBtn) delBtn.style.display = 'none';
+  }
+}
+
+function cargarFirmaPersonalizadaAdicionales(input) {
+  const file = input && input.files && input.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = function (e) {
+    try {
+      localStorage.setItem(STORAGE_KEY_FIRMA_ADICIONALES, e.target.result);
+      actualizarUIFirmaAdicionales();
+      mostrarToast('Imagen de firma guardada para futuros informes.');
+    } catch (err) {
+      mostrarToast('La imagen de firma es demasiado grande para guardarla localmente.');
+    }
+  };
+  reader.readAsDataURL(file);
+  input.value = '';
+}
+window.cargarFirmaPersonalizadaAdicionales = cargarFirmaPersonalizadaAdicionales;
+
+function borrarFirmaPersonalizadaAdicionales() {
+  localStorage.removeItem(STORAGE_KEY_FIRMA_ADICIONALES);
+  actualizarUIFirmaAdicionales();
+  mostrarToast('Imagen de firma eliminada.');
+}
+window.borrarFirmaPersonalizadaAdicionales = borrarFirmaPersonalizadaAdicionales;
+
+function manejarDropExcelAdicionales(event) {
+  event.preventDefault();
+  const dz = document.getElementById('adic-dropzone');
+  if (dz) {
+    dz.style.borderColor = '#CBD5E1';
+    dz.style.background = '#F8FAFC';
+  }
+  const file = event.dataTransfer && event.dataTransfer.files && event.dataTransfer.files[0];
+  if (file) procesarArchivoExcelAdicionales(file);
+}
+window.manejarDropExcelAdicionales = manejarDropExcelAdicionales;
+
+function manejarSeleccionExcelAdicionales(input) {
+  const file = input && input.files && input.files[0];
+  if (file) procesarArchivoExcelAdicionales(file);
+  if (input) input.value = '';
+}
+window.manejarSeleccionExcelAdicionales = manejarSeleccionExcelAdicionales;
+
+function procesarArchivoExcelAdicionales(file) {
+  if (!window.XLSX) {
+    mostrarToast('No se pudo cargar la librería de Excel (SheetJS). Verificá tu conexión a internet.');
+    return;
+  }
+
+  _adicionalesFileName = file.name;
+  const reader = new FileReader();
+  reader.onload = function (e) {
+    try {
+      const data = new Uint8Array(e.target.result);
+      const workbook = XLSX.read(data, { type: 'array' });
+      const firstSheetName = workbook.SheetNames[0];
+      if (!firstSheetName) {
+        mostrarToast('El archivo Excel no contiene hojas válidas.');
+        return;
+      }
+      const worksheet = workbook.Sheets[firstSheetName];
+      const matrix = XLSX.utils.sheet_to_json(worksheet, { header: 1, raw: true, defval: '' });
+
+      const rows = [];
+      let filasOmitidasSinCuit = 0;
+      for (let i = 0; i < matrix.length; i++) {
+        const fila = matrix[i] || [];
+        const cuit = normalizarCuitExcel(fila[0]);
+        const rs = (fila[1] !== null && fila[1] !== undefined) ? String(fila[1]).trim() : '';
+        // Omitir siempre las filas donde la Columna A (CUIT) esté en blanco
+        if (!cuit) {
+          if (rs) filasOmitidasSinCuit++;
+          continue;
+        }
+        rows.push({ cuit, rs });
+      }
+      _adicionalesOmitidasSinCuit = filasOmitidasSinCuit;
+
+      if (rows.length === 0) {
+        mostrarToast('No se encontraron filas con datos en las columnas A y B del archivo.');
+        return;
+      }
+
+      _adicionalesRawRows = rows;
+
+      // Auto-detectar si la primera fila es encabezado
+      const chkHeader = document.getElementById('adic-omitir-encabezado');
+      if (chkHeader) {
+        chkHeader.checked = esFilaEncabezadoAdicionales(rows[0]);
+      }
+
+      const infoBox = document.getElementById('adic-archivo-info');
+      const nameEl = document.getElementById('adic-archivo-nombre');
+      if (infoBox) infoBox.style.display = 'block';
+      if (nameEl) nameEl.textContent = _adicionalesFileName;
+
+      renderPreviewAdicionales();
+    } catch (err) {
+      console.error('Error al leer Excel de Adicionales:', err);
+      mostrarToast('Error al leer el archivo Excel. Verificá que sea un .xls, .xlsx o .csv válido.');
+    }
+  };
+  reader.readAsArrayBuffer(file);
+}
+
+function obtenerEmpresasAdicionalesProcesadas() {
+  const chkHeader = document.getElementById('adic-omitir-encabezado');
+  const omitir = chkHeader ? chkHeader.checked : false;
+  return omitir ? _adicionalesRawRows.slice(1) : _adicionalesRawRows.slice();
+}
+
+function renderPreviewAdicionales() {
+  const empresas = obtenerEmpresasAdicionalesProcesadas();
+  const badge = document.getElementById('adic-conteo-badge');
+  const tbody = document.getElementById('adic-preview-tbody');
+  const alertaNd = document.getElementById('adic-alerta-nd');
+  const btnGen = document.getElementById('btn-generar-informe-adicionales');
+
+  if (badge) {
+    const extraOmitidas = _adicionalesOmitidasSinCuit > 0
+      ? ` (${_adicionalesOmitidasSinCuit} sin CUIT omitidas)`
+      : '';
+    badge.textContent = `${empresas.length} ${empresas.length === 1 ? 'empleador' : 'empleadores'}${extraOmitidas}`;
+  }
+
+  // Verificar si hay celdas con #N/D o vacías
+  const conProblema = empresas.filter(r => !r.rs || /^#(n\/d|n\/a|ref!|value!)/i.test(r.rs));
+  if (alertaNd) {
+    if (conProblema.length > 0) {
+      alertaNd.style.display = 'block';
+      alertaNd.innerHTML = `<i class="fa-solid fa-triangle-exclamation" style="margin-right:4px;"></i> Atención: se detectaron <strong>${conProblema.length}</strong> fila(s) con Razón Social vacía o error de fórmula (ej. <code>#N/D</code>). Se mostrarán tal cual en el informe salvo que las corrijas en el Excel.`;
+    } else {
+      alertaNd.style.display = 'none';
+    }
+  }
+
+  if (tbody) {
+    const previewList = empresas.length <= 12
+      ? empresas.map((r, i) => ({ idx: i + 1, ...r }))
+      : [
+          ...empresas.slice(0, 6).map((r, i) => ({ idx: i + 1, ...r })),
+          { separador: true, ocultas: empresas.length - 9 },
+          ...empresas.slice(-3).map((r, i) => ({ idx: empresas.length - 2 + i, ...r }))
+        ];
+
+    tbody.innerHTML = previewList.map(item => {
+      if (item.separador) {
+        return `<tr style="background:#F8FAFC;"><td colspan="3" style="padding:5px 8px;text-align:center;color:#64748B;font-style:italic;">... ${item.ocultas} empleadores más ...</td></tr>`;
+      }
+      return `<tr style="border-bottom:1px solid #F1F5F9;">
+        <td style="padding:4px 8px;color:#64748B;font-family:'IBM Plex Mono',monospace;">${item.idx}</td>
+        <td style="padding:4px 8px;font-family:'IBM Plex Mono',monospace;color:#0F4C5C;">${escapeHtml(item.cuit)}</td>
+        <td style="padding:4px 8px;color:#1E293B;">${escapeHtml(item.rs)}</td>
+      </tr>`;
+    }).join('');
+  }
+
+  if (btnGen) {
+    const habilitado = empresas.length > 0;
+    btnGen.disabled = !habilitado;
+    btnGen.style.opacity = habilitado ? '1' : '0.5';
+    btnGen.style.cursor = habilitado ? 'pointer' : 'not-allowed';
+  }
+}
+window.renderPreviewAdicionales = renderPreviewAdicionales;
+
+function generarInformeAdicionalesPdf() {
+  const empresas = obtenerEmpresasAdicionalesProcesadas();
+  if (!empresas.length) {
+    mostrarToast('Primero subí un archivo Excel con al menos una empresa.');
+    return;
+  }
+
+  const mes = (document.getElementById('adic-mes')?.value || 'Octubre').trim();
+  const anio = (document.getElementById('adic-anio')?.value || '2026').trim();
+  const capTexto = (document.getElementById('adic-capacitacion-texto')?.value || 'protección de brazos manos y pies').trim();
+  const accionDoc = (document.getElementById('adic-accion-doc')?.value || 'control de estado de botiquín de primeros auxilios').trim();
+  const temarioTitulo = (document.getElementById('adic-temario-titulo')?.value || 'Protección de brazos, manos y pies:').trim();
+  const temarioRaw = document.getElementById('adic-temario-items')?.value || '';
+  const temarioItems = temarioRaw.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+
+  const firmanteTipo = document.getElementById('adic-firmante-select')?.value || 'julieta';
+  let firmanteNombre = 'Maria Julieta Lopez';
+  let firmaImgSrc = '';
+  let firmaIncluyeNombre = false;
+
+  if (firmanteTipo === 'guido') {
+    firmanteNombre = 'Ing. Guido J. Dragani';
+    firmaImgSrc = (window.ASSETS_REPORTE && window.ASSETS_REPORTE.firmaGuidoDragani) || 'assets/firma_guido_dragani_trimmed.png';
+  } else if (firmanteTipo === 'julieta') {
+    firmanteNombre = 'Maria Julieta Lopez';
+    firmaImgSrc = (window.ASSETS_REPORTE && window.ASSETS_REPORTE.firmaMariaJulietaLopez) || 'assets/firma_maria_julieta_lopez.png';
+    firmaIncluyeNombre = true;
+  } else {
+    firmanteNombre = (document.getElementById('adic-firmante-custom-nombre')?.value || 'Responsable HyS').trim();
+    firmaImgSrc = localStorage.getItem(STORAGE_KEY_FIRMA_ADICIONALES) || '';
+  }
+
+  const logoCS = (window.ASSETS_REPORTE && window.ASSETS_REPORTE.logoColoniaSuiza) || 'assets/logo_colonia_suiza_trimmed.png';
+  const contactoCS = (window.ASSETS_REPORTE && window.ASSETS_REPORTE.contactoColoniaSuiza) || 'assets/contacto_colonia_suiza_trimmed.png';
+
+  const printWindow = window.open('', '_blank');
+  if (!printWindow) {
+    mostrarToast('Habilitá los pop-ups en tu navegador para ver y descargar el informe PDF.');
+    return;
+  }
+
+  const filasEmpleadoresHtml = empresas.map(emp => `
+    <li class="emp-item">
+      <span class="emp-bullet">&bull;</span>
+      <span class="emp-cuit">${escapeHtml(emp.cuit)}</span>
+      <span class="emp-rs">${escapeHtml(emp.rs)}</span>
+    </li>
+  `).join('');
+
+  const itemsTemarioHtml = temarioItems.map(item => `
+    <li class="temario-item">${escapeHtml(item)}</li>
+  `).join('');
+
+  const firmaHtml = firmaImgSrc
+    ? `<img src="${firmaImgSrc}" alt="Firma ${escapeHtml(firmanteNombre)}" class="firma-img" style="${firmaIncluyeNombre ? 'max-height:92px;' : ''}" />`
+    : `<div class="firma-linea-placeholder"></div>`;
+  const firmaNombreHtml = firmaIncluyeNombre
+    ? ''
+    : `<div class="firma-nombre">${escapeHtml(firmanteNombre)}</div>`;
+
+  const tituloDoc = `DETALLE SOBRE ADICIONALES HyS — ${mes} ${anio}`;
+
+  const html = `<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <title>${escapeHtml(tituloDoc)}</title>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <style>
+    @page {
+      size: A4 portrait;
+      margin: 10mm 16mm 14mm 16mm;
+    }
+    * { box-sizing: border-box; }
+    body {
+      font-family: 'Calibri', 'Arial', 'Helvetica Neue', sans-serif;
+      color: #111111;
+      margin: 0;
+      padding: 0;
+      background: #E2E8F0;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+    .page-sheet {
+      max-width: 210mm;
+      margin: 18px auto;
+      background: #ffffff;
+      padding: 12mm 16mm 16mm 16mm;
+      box-shadow: 0 4px 20px rgba(0,0,0,0.12);
+      border-radius: 2px;
+    }
+    @media print {
+      body { background: #ffffff !important; }
+      .page-sheet {
+        max-width: none !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        box-shadow: none !important;
+        border-radius: 0 !important;
+      }
+      .no-print { display: none !important; }
+    }
+
+    /* Estructura de tabla para repetir membrete en TODAS las páginas */
+    .print-layout {
+      width: 100%;
+      border-collapse: collapse;
+      border: 0;
+    }
+    .print-layout > thead {
+      display: table-header-group;
+    }
+    .print-layout > thead > tr > td,
+    .print-layout > tbody > tr > td {
+      padding: 0;
+      border: 0;
+      vertical-align: top;
+    }
+    .header-membrete {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      width: 100%;
+      padding-bottom: 10px;
+    }
+    .header-logo {
+      height: 58px;
+      width: auto;
+      display: block;
+    }
+    .header-contacto {
+      height: 44px;
+      width: auto;
+      display: block;
+      margin-top: 4px;
+    }
+
+    /* Título principal */
+    .doc-title {
+      text-align: center;
+      font-size: 21px;
+      font-weight: 700;
+      line-height: 1.35;
+      margin: 18px 0 22px 0;
+      color: #000000;
+    }
+
+    /* Subtítulo Empleadores */
+    .section-empleadores {
+      font-size: 13.5px;
+      font-weight: 700;
+      text-decoration: underline;
+      margin: 0 0 18px 26px;
+      color: #000000;
+    }
+
+    /* Lista de empleadores con viñeta, CUIT y Razón Social */
+    .emp-list {
+      list-style: none;
+      margin: 0 0 22px 62px;
+      padding: 0;
+      font-size: 12.2px;
+      line-height: 1.38;
+      color: #111111;
+    }
+    .emp-item {
+      display: flex;
+      align-items: flex-start;
+      margin-bottom: 2px;
+      page-break-inside: avoid;
+      break-inside: avoid;
+    }
+    .emp-bullet {
+      width: 18px;
+      flex-shrink: 0;
+      font-weight: 700;
+      text-align: left;
+    }
+    .emp-cuit {
+      width: 102px;
+      flex-shrink: 0;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: 0.1px;
+    }
+    .emp-rs {
+      flex: 1;
+      min-width: 0;
+      word-break: break-word;
+    }
+
+    /* Sección final de adicionales */
+    .cierre-section {
+      margin: 22px 26px 0 26px;
+      font-size: 12.8px;
+      line-height: 1.48;
+      color: #111111;
+      page-break-inside: avoid;
+      break-inside: avoid;
+    }
+    .cierre-section p {
+      margin: 0 0 14px 0;
+    }
+    .cierre-lista-num {
+      margin: 0 0 16px 0;
+      padding: 0;
+      list-style: none;
+    }
+    .cierre-lista-num li {
+      margin-bottom: 2px;
+    }
+    .temario-titulo {
+      font-weight: 700;
+      margin: 18px 0 12px 0;
+      font-size: 13px;
+    }
+    .temario-list {
+      margin: 0 0 20px 24px;
+      padding-left: 16px;
+      list-style-type: disc;
+      font-size: 12.5px;
+      line-height: 1.46;
+    }
+    .temario-item {
+      margin-bottom: 2px;
+      page-break-inside: avoid;
+      break-inside: avoid;
+    }
+
+    /* Bloque de firma */
+    .firma-bloque {
+      margin-top: 26px;
+      text-align: center;
+      page-break-inside: avoid;
+      break-inside: avoid;
+    }
+    .firma-img {
+      max-height: 68px;
+      width: auto;
+      display: block;
+      margin: 0 auto 4px auto;
+    }
+    .firma-linea-placeholder {
+      width: 170px;
+      height: 46px;
+      border-bottom: 1px solid #475569;
+      margin: 0 auto 6px auto;
+    }
+    .firma-nombre {
+      font-size: 12.5px;
+      color: #1F2937;
+      font-weight: 500;
+    }
+  </style>
+</head>
+<body>
+  <!-- Barra flotante de acciones -->
+  <div class="no-print" style="position:fixed;top:14px;right:16px;z-index:9999;display:flex;align-items:center;gap:8px;background:rgba(15,76,92,0.95);padding:8px 12px;border-radius:6px;box-shadow:0 4px 12px rgba(0,0,0,0.25);font-family:system-ui,-apple-system,sans-serif;">
+    <span style="color:#E3EDEF;font-size:12px;padding-right:6px;border-right:1px solid rgba(255,255,255,0.2);">
+      <strong>${empresas.length}</strong> empleadores · ${escapeHtml(mes)} ${escapeHtml(anio)}
+    </span>
+    <button onclick="window.print()" style="background:#22C55E;color:#fff;border:none;padding:7px 14px;border-radius:4px;font-weight:700;font-size:12px;cursor:pointer;display:flex;align-items:center;gap:6px;">
+      <i class="fa-solid fa-print"></i> Imprimir / Guardar como PDF
+    </button>
+    <button onclick="window.close()" style="background:#fff;color:#0F4C5C;border:none;padding:7px 12px;border-radius:4px;font-weight:600;font-size:12px;cursor:pointer;">
+      Cerrar
+    </button>
+  </div>
+
+  <div class="page-sheet">
+    <table class="print-layout">
+      <thead>
+        <tr>
+          <td>
+            <div class="header-membrete">
+              <img src="${logoCS}" class="header-logo" alt="Colonia Suiza" />
+              <img src="${contactoCS}" class="header-contacto" alt="Contacto Colonia Suiza" />
+            </div>
+          </td>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>
+            <div class="doc-title">
+              DETALLE SOBRE ADICIONALES HyS,<br>
+              ${escapeHtml(mes)} ${escapeHtml(anio)}.
+            </div>
+
+            <div class="section-empleadores">Empleadores:</div>
+
+            <ul class="emp-list">
+              ${filasEmpleadoresHtml}
+            </ul>
+
+            <div class="cierre-section">
+              <p>Los adicionales incluyen 3 secciones:</p>
+              <ul class="cierre-lista-num">
+                <li>1- Capacitaciones básicas.</li>
+                <li>2-Actualización de documentación.</li>
+                <li>3-Asesoramiento personalizado.</li>
+              </ul>
+
+              <p>
+                Para todas empresas, se cumplió con el punto 3, punto incluido en todos los meses del plan y se realizó una de las capacitaciones planteadas en el punto 1, ${escapeHtml(capTexto)}, a su vez, se llevó a cabo una de las acciones del punto 2, ${escapeHtml(accionDoc)}.
+              </p>
+
+              ${temarioTitulo ? `<div class="temario-titulo">${escapeHtml(temarioTitulo)}</div>` : ''}
+
+              ${itemsTemarioHtml ? `<ul class="temario-list">${itemsTemarioHtml}</ul>` : ''}
+
+              <div class="firma-bloque">
+                ${firmaHtml}
+                ${firmaNombreHtml}
+              </div>
+            </div>
+          </td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</body>
+</html>`;
+
+  printWindow.document.open();
+  printWindow.document.write(html);
+  printWindow.document.close();
+
+  cerrarModal('modal-informe-adicionales');
+}
+window.generarInformeAdicionalesPdf = generarInformeAdicionalesPdf;
+
+

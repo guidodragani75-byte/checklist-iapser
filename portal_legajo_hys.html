@@ -27,6 +27,9 @@
   <!-- Chart.js para gráficos ejecutivos y curvas de avance -->
   <script src="chart.umd.min.js"></script>
 
+  <!-- SheetJS (xlsx) para lectura de planillas Excel (.xls / .xlsx / .csv) en navegador -->
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+
   <style>
     /* =========================================================
        SISTEMA DE DISEÑO OFICIAL - LEGAJO HyS IAPSER ART
@@ -1032,6 +1035,10 @@
 
       <button type="button" class="chip" onclick="sincronizarConSheets()" title="Sincronizar historial con Google Sheets y Drive">
         <i class="fa-solid fa-arrows-rotate" style="margin-right:6px;"></i> Sincronizar
+      </button>
+
+      <button type="button" class="chip" onclick="abrirModalInformeAdicionales()" style="border-color:#0F4C5C;color:#0F4C5C;font-weight:600;" title="Generar informe PDF de Detalle sobre Adicionales HyS a partir de un Excel (CUIT y Razón Social)">
+        <i class="fa-solid fa-file-excel" style="margin-right:6px;color:#0F4C5C;"></i> Informe Adicionales
       </button>
 
       <button type="button" class="btn-action-primary" onclick="abrirModalSubidaRapida()" title="Subir lote de documentos con lectura inteligente de OCR">
@@ -2884,6 +2891,25 @@
           </div>
         </div>
       </div>
+
+      <!-- Opción 3: Detalle sobre Adicionales HyS desde Excel (.xls/.xlsx) -->
+      <div onclick="cerrarModal('modal-selector-tipo-reporte'); abrirModalInformeAdicionales();" style="background:#fff;border:1px solid #CBD5E1;border-radius:6px;padding:16px;cursor:pointer;transition:all 0.15s ease;display:flex;gap:14px;align-items:flex-start;" onmouseover="this.style.borderColor='#15803D';this.style.background='#F0FDF4';" onmouseout="this.style.borderColor='#CBD5E1';this.style.background='#fff';">
+        <div style="width:42px;height:42px;border-radius:6px;background:#DCFCE7;color:#15803D;display:flex;align-items:center;justify-content:center;font-size:20px;flex-shrink:0;">
+          <i class="fa-solid fa-file-excel"></i>
+        </div>
+        <div style="flex:1;">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px;">
+            <strong style="font-size:14px;color:#166534;">Detalle sobre Adicionales HyS (desde Excel)</strong>
+            <span style="background:#DCFCE7;color:#166534;font-size:10px;font-weight:700;padding:2px 7px;border-radius:10px;">XLS / XLSX</span>
+          </div>
+          <div style="font-size:12px;color:#64748B;line-height:1.45;margin-bottom:8px;">
+            Subí una planilla Excel con <strong>CUIT (Col. A)</strong> y <strong>Razón Social (Col. B)</strong>, elegí el mes y generá el informe oficial con membrete de Colonia Suiza, listado de empleadores y detalle de adicionales.
+          </div>
+          <div style="font-size:11px;font-weight:700;color:#15803D;display:flex;align-items:center;gap:5px;">
+            <span>Cargar Excel y Generar Informe</span> <i class="fa-solid fa-arrow-right" style="font-size:10px;"></i>
+          </div>
+        </div>
+      </div>
     </div>
 
     <div style="padding:12px 20px;background:#F1F5F9;border-top:1px solid #E2E8F0;display:flex;justify-content:flex-end;">
@@ -2892,10 +2918,193 @@
   </div>
 </div>
 
+<!-- MODAL: INFORME DETALLE SOBRE ADICIONALES HyS (DESDE EXCEL) -->
+<div id="modal-informe-adicionales" class="modal-backdrop hidden" style="display:none;">
+  <div class="modal-window" style="width:680px;max-width:95vw;max-height:92vh;display:flex;flex-direction:column;">
+    <div class="modal-head" style="background:#0F4C5C;color:#fff;flex-shrink:0;">
+      <div style="display:flex;align-items:center;gap:10px;">
+        <i class="fa-solid fa-file-lines" style="font-size:20px;color:#F39C12;"></i>
+        <div>
+          <h3 style="margin:0;color:#fff;font-size:15px;">Generar Informe — Detalle sobre Adicionales HyS</h3>
+          <div style="font-size:11px;color:#E3EDEF;">Subí tu Excel (Columna A: CUIT · Columna B: Razón Social) y seleccioná el mes correspondiente</div>
+        </div>
+      </div>
+      <button type="button" class="modal-close-btn" onclick="cerrarModal('modal-informe-adicionales')" style="color:#fff;">&times;</button>
+    </div>
+
+    <div style="padding:18px 20px;overflow-y:auto;display:flex;flex-direction:column;gap:16px;background:#F8FAFC;flex:1;">
+
+      <!-- 1. Selección de Mes y Año -->
+      <div style="background:#fff;border:1px solid #E2E8F0;border-radius:6px;padding:14px 16px;">
+        <div style="font-size:12px;font-weight:700;color:#0F4C5C;text-transform:uppercase;letter-spacing:0.4px;margin-bottom:10px;">
+          <i class="fa-regular fa-calendar" style="margin-right:5px;"></i> 1. Período del Informe
+        </div>
+        <div style="display:grid;grid-template-columns:1.5fr 1fr;gap:12px;">
+          <label style="font-size:12px;color:#475569;font-weight:600;display:block;">
+            Mes al que corresponde
+            <select id="adic-mes" class="input-clean" style="display:block;width:100%;margin-top:4px;">
+              <option value="Enero">Enero</option>
+              <option value="Febrero">Febrero</option>
+              <option value="Marzo">Marzo</option>
+              <option value="Abril">Abril</option>
+              <option value="Mayo">Mayo</option>
+              <option value="Junio">Junio</option>
+              <option value="Julio">Julio</option>
+              <option value="Agosto">Agosto</option>
+              <option value="Septiembre">Septiembre</option>
+              <option value="Octubre">Octubre</option>
+              <option value="Noviembre">Noviembre</option>
+              <option value="Diciembre">Diciembre</option>
+            </select>
+          </label>
+          <label style="font-size:12px;color:#475569;font-weight:600;display:block;">
+            Año
+            <input type="number" id="adic-anio" class="input-clean" value="2026" min="2020" max="2035" style="display:block;width:100%;margin-top:4px;">
+          </label>
+        </div>
+      </div>
+
+      <!-- 2. Carga del archivo XLS / XLSX -->
+      <div style="background:#fff;border:1px solid #E2E8F0;border-radius:6px;padding:14px 16px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:6px;">
+          <div style="font-size:12px;font-weight:700;color:#0F4C5C;text-transform:uppercase;letter-spacing:0.4px;">
+            <i class="fa-solid fa-file-excel" style="margin-right:5px;color:#15803D;"></i> 2. Planilla de Empresas (.xls / .xlsx)
+          </div>
+          <span style="font-size:11px;color:#64748B;">Columna A = <strong>CUIT</strong> · Columna B = <strong>Razón Social</strong></span>
+        </div>
+
+        <div id="adic-dropzone"
+             onclick="document.getElementById('adic-file-input').click()"
+             ondragover="event.preventDefault(); this.style.borderColor='#0F4C5C'; this.style.background='#E3EDEF';"
+             ondragleave="this.style.borderColor='#CBD5E1'; this.style.background='#F8FAFC';"
+             ondrop="manejarDropExcelAdicionales(event)"
+             style="border:2px dashed #CBD5E1;border-radius:6px;padding:20px 14px;text-align:center;cursor:pointer;background:#F8FAFC;transition:all 0.15s ease;">
+          <i class="fa-solid fa-cloud-arrow-up" style="font-size:26px;color:#0F4C5C;margin-bottom:6px;display:block;"></i>
+          <div style="font-size:13px;font-weight:600;color:#1E293B;">Hacé clic o arrastrá tu archivo Excel acá</div>
+          <div style="font-size:11.5px;color:#64748B;margin-top:3px;">Formatos soportados: .xls, .xlsx, .csv</div>
+          <input type="file" id="adic-file-input" accept=".xls,.xlsx,.csv" style="display:none;" onchange="manejarSeleccionExcelAdicionales(this)">
+        </div>
+
+        <div id="adic-archivo-info" style="display:none;margin-top:12px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;background:#F0FDF4;border:1px solid #BBF7D0;border-radius:5px;padding:9px 12px;">
+            <div style="display:flex;align-items:center;gap:8px;font-size:12.5px;color:#166534;">
+              <i class="fa-solid fa-circle-check" style="color:#16A34A;"></i>
+              <span id="adic-archivo-nombre" style="font-weight:600;">archivo.xls</span>
+              <span id="adic-conteo-badge" style="background:#16A34A;color:#fff;font-size:11px;font-weight:700;padding:2px 8px;border-radius:10px;">0 empleadores</span>
+            </div>
+            <label style="display:inline-flex;align-items:center;gap:6px;font-size:11.5px;color:#334155;cursor:pointer;">
+              <input type="checkbox" id="adic-omitir-encabezado" onchange="renderPreviewAdicionales()">
+              <span>Omitir fila 1 (encabezado)</span>
+            </label>
+          </div>
+
+          <div id="adic-alerta-nd" style="display:none;margin-top:8px;background:#FFFBEB;border:1px solid #FDE68A;color:#92400E;border-radius:5px;padding:7px 11px;font-size:11.5px;"></div>
+
+          <div style="margin-top:8px;max-height:145px;overflow-y:auto;border:1px solid #E2E8F0;border-radius:4px;background:#fff;">
+            <table style="width:100%;border-collapse:collapse;font-size:11.5px;">
+              <thead>
+                <tr style="background:#F1F5F9;border-bottom:1px solid #E2E8F0;text-align:left;">
+                  <th style="padding:5px 8px;width:44px;color:#64748B;">#</th>
+                  <th style="padding:5px 8px;width:130px;color:#64748B;">CUIT (Col. A)</th>
+                  <th style="padding:5px 8px;color:#64748B;">Razón Social (Col. B)</th>
+                </tr>
+              </thead>
+              <tbody id="adic-preview-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- 3. Detalle del cierre y firma (desplegable, pre-cargado con el texto del modelo) -->
+      <details style="background:#fff;border:1px solid #E2E8F0;border-radius:6px;padding:12px 16px;">
+        <summary style="cursor:pointer;font-size:12px;font-weight:700;color:#0F4C5C;text-transform:uppercase;letter-spacing:0.4px;user-select:none;">
+          <i class="fa-solid fa-sliders" style="margin-right:5px;"></i> 3. Texto de Cierre, Capacitación y Firma (Pre-cargado · Editable)
+        </summary>
+        <div style="margin-top:12px;display:flex;flex-direction:column;gap:10px;">
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+            <label style="font-size:11.5px;color:#475569;font-weight:600;display:block;">
+              Capacitación dictada (Punto 1)
+              <input type="text" id="adic-capacitacion-texto" class="input-clean" value="protección de brazos manos y pies" style="display:block;width:100%;margin-top:3px;font-size:12px;">
+            </label>
+            <label style="font-size:11.5px;color:#475569;font-weight:600;display:block;">
+              Acción de documentación (Punto 2)
+              <input type="text" id="adic-accion-doc" class="input-clean" value="control de estado de botiquín de primeros auxilios" style="display:block;width:100%;margin-top:3px;font-size:12px;">
+            </label>
+          </div>
+
+          <label style="font-size:11.5px;color:#475569;font-weight:600;display:block;">
+            Título del temario
+            <input type="text" id="adic-temario-titulo" class="input-clean" value="Protección de brazos, manos y pies:" style="display:block;width:100%;margin-top:3px;font-size:12px;">
+          </label>
+
+          <label style="font-size:11.5px;color:#475569;font-weight:600;display:block;">
+            Ítems del temario (uno por línea)
+            <textarea id="adic-temario-items" class="input-clean" rows="6" style="display:block;width:100%;margin-top:3px;font-size:11.5px;line-height:1.4;font-family:inherit;resize:vertical;">Riesgos mecánicos: cortes, atrapamientos, golpes, aplastamientos.
+Riesgos térmicos: quemaduras por calor o frío.
+Riesgos eléctricos: contactos directos o indirectos.
+Riesgos químicos: contacto con sustancias corrosivas o irritantes.
+Riesgos biológicos: exposición a agentes patógenos.
+Riesgos ergonómicos: movimientos repetitivos, sobreesfuerzos.
+Tipos de guantes según riesgo.
+Guantes dieléctricos (trabajos eléctricos).
+Guantes de cuero o descarne (trabajos mecánicos).
+Guantes de nitrilo, neoprene, PVC (sustancias químicas).
+Guantes anticorte o de Kevlar (trabajos con cuchillas o herramientas).
+Guantes térmicos (hornos, fundiciones, cámaras frigoríficas).
+Cuidado, inspección y mantenimiento de guantes.
+Correcto ajuste y limitaciones del EPP.
+Prevención de atrapamientos con maquinaria: normativa sobre resguardos.
+Tipos de calzado de seguridad.
+Calzado con puntera reforzada (acero o composite).
+Calzado dieléctrico.
+Calzado con suela antideslizante.
+Calzado resistente a hidrocarburos o agentes químicos.
+Selección del calzado según actividad (construcción, talleres, industria alimenticia)</textarea>
+          </label>
+
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:end;padding-top:6px;border-top:1px solid #E2E8F0;">
+            <label style="font-size:11.5px;color:#475569;font-weight:600;display:block;">
+              Firmante
+              <select id="adic-firmante-select" class="input-clean" style="display:block;width:100%;margin-top:3px;font-size:12px;" onchange="onCambioFirmanteAdicionales()">
+                <option value="julieta" selected>Maria Julieta Lopez (firma precargada)</option>
+                <option value="guido">Ing. Guido J. Dragani (firma precargada)</option>
+                <option value="otro">Otro firmante...</option>
+              </select>
+            </label>
+            <label id="adic-firmante-custom-wrap" style="font-size:11.5px;color:#475569;font-weight:600;display:none;">
+              Nombre del firmante
+              <input type="text" id="adic-firmante-custom-nombre" class="input-clean" placeholder="Nombre y apellido" style="display:block;width:100%;margin-top:3px;font-size:12px;">
+            </label>
+            <div id="adic-firma-img-wrap" style="font-size:11.5px;color:#475569;">
+              <div style="font-weight:600;margin-bottom:3px;">Imagen de firma (opcional, se recuerda)</div>
+              <div style="display:flex;align-items:center;gap:6px;">
+                <button type="button" class="chip" style="min-height:30px;padding:3px 10px;font-size:11px;" onclick="document.getElementById('adic-firma-file').click()">
+                  <i class="fa-solid fa-signature" style="margin-right:4px;"></i> Subir firma
+                </button>
+                <span id="adic-firma-status" style="font-size:11px;color:#64748B;">Sin imagen</span>
+                <button type="button" id="adic-firma-borrar-btn" onclick="borrarFirmaPersonalizadaAdicionales()" style="display:none;border:none;background:none;color:#DC2626;cursor:pointer;font-size:11px;" title="Quitar imagen de firma">✕</button>
+                <input type="file" id="adic-firma-file" accept="image/png,image/jpeg,image/webp" style="display:none;" onchange="cargarFirmaPersonalizadaAdicionales(this)">
+              </div>
+            </div>
+          </div>
+        </div>
+      </details>
+
+    </div>
+
+    <div style="padding:12px 20px;background:#F1F5F9;border-top:1px solid #E2E8F0;display:flex;justify-content:space-between;align-items:center;flex-shrink:0;">
+      <button type="button" class="chip" onclick="cerrarModal('modal-informe-adicionales')">Cancelar</button>
+      <button type="button" id="btn-generar-informe-adicionales" class="btn-action-primary" onclick="generarInformeAdicionalesPdf()" disabled style="opacity:0.5;cursor:not-allowed;">
+        <i class="fa-solid fa-file-pdf"></i> Generar Informe PDF
+      </button>
+    </div>
+  </div>
+</div>
+
 <!-- ==================== SCRIPTS BASE Y LÓGICA DE APLICACIÓN ==================== -->
 <script src="datos_precargados_v2.js"></script>
 <script src="reporte_assets.js"></script>
-<script src="portal_app_v2.js?v=20261105_ranking_concentracion_localidades"></script>
+<script src="portal_app_v2.js?v=20261218_informe_adicionales"></script>
 
 <script>
   // Control responsivo de menú móvil
