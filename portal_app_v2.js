@@ -6582,11 +6582,70 @@ function normalizarTextoDeteccionSede(s) {
     .trim();
 }
 
+const ALIAS_ORGANISMOS_DETECCION = [
+  { re: /\b(jefatura\s+de\s+la?\s*policia|policia\s+de\s+(la\s+provincia\s+de\s+)?entre\s+rios|policia\s+de\s+er)\b|^pol[_\-\s\d]/i, hint: 'policia' },
+  { re: /\bministerio\s+de\s+salud\b|\bhospital\b|\bcentro\s+de\s+salud\b/i, hint: 'ministerio de salud' },
+  { re: /\bsecretaria\s+de\s+energia\b/i, hint: 'energia' },
+  { re: /\bministerio\s+de\s+gobierno\b/i, hint: 'ministerio de gobierno' },
+  { re: /\badministradora\s+tributaria|\bater\b/i, hint: 'administradora tributaria' },
+  { re: /\bcaja\s+de\s+jubilaciones\b/i, hint: 'caja de jubilaciones' },
+  { re: /\bente\s+de\s+promocion\b|\burdinarrain\b/i, hint: 'urdinarrain' },
+  { re: /\bicab\b|\bbromatologia\b/i, hint: 'bromatologia' },
+  { re: /\btribunal\s+de\s+cuentas\b/i, hint: 'tribunal de cuentas' },
+  { re: /\buader\b|\buniversidad\s+autonoma\b/i, hint: 'universidad' }
+];
+
+function resolverOrganismoEnTexto(orgsCandidatos, textoPrioritario, textoCompleto, nombreArchivo, gem) {
+  if (!orgsCandidatos || orgsCandidatos.length === 0) return '';
+  if (orgsCandidatos.length === 1) return orgsCandidatos[0];
+
+  const matchPorFuente = (rawStr, normStr) => {
+    if (!normStr) return '';
+    // a) Coincidencia exacta por nombre normalizado de organismo
+    for (const o of orgsCandidatos) {
+      const oNorm = normalizarTextoDeteccionSede(o);
+      if (oNorm && normStr.includes(oNorm)) return o;
+    }
+    // b) Alias específicos
+    for (const al of ALIAS_ORGANISMOS_DETECCION) {
+      if (al.re.test(normStr) || al.re.test(rawStr || '')) {
+        const hit = orgsCandidatos.find(o => normalizarTextoDeteccionSede(o).includes(al.hint));
+        if (hit) return hit;
+      }
+    }
+    return '';
+  };
+
+  // Prioridad 1: Gemini IA
+  if (gem && gem.organismo) {
+    const gemNorm = normalizarTextoDeteccionSede(gem.organismo);
+    const exactGem = orgsCandidatos.find(o => o === gem.organismo || sonOrganismosCoincidentes(o, gem.organismo));
+    if (exactGem) return exactGem;
+    const aliasGem = matchPorFuente(gem.organismo, gemNorm);
+    if (aliasGem) return aliasGem;
+  }
+
+  // Prioridad 2: Nombre de archivo -> primeros ~700 chars del PDF (carátula / empresa) -> texto completo
+  const nomNorm = normalizarTextoDeteccionSede(nombreArchivo || '');
+  const porNombre = matchPorFuente(nombreArchivo || '', nomNorm);
+  if (porNombre) return porNombre;
+
+  const prioNorm = normalizarTextoDeteccionSede(textoPrioritario || '');
+  const porCabecera = matchPorFuente(textoPrioritario || '', prioNorm);
+  if (porCabecera) return porCabecera;
+
+  const compNorm = normalizarTextoDeteccionSede(textoCompleto || '');
+  const porCuerpo = matchPorFuente(textoCompleto || '', compNorm);
+  if (porCuerpo) return porCuerpo;
+
+  return '';
+}
+
 function detectarOrganismoYSedeDeDocumento(textoPdf, nombreArchivo, gem) {
   const todosEst = Object.values(AppState.establecimientos || {});
   const corpusRaw = `${textoPdf || ''} ${nombreArchivo || ''}`;
-  const corpusNorm = normalizarTextoDeteccionSede(corpusRaw);
   const textoNorm = normalizarTextoDeteccionSede(textoPdf || '');
+  const textoPrioritario = String(textoPdf || '').slice(0, 700);
 
   // 1. Detectar CUIT (priorizar Gemini IA)
   let cuitDetectado = '';
@@ -6598,53 +6657,7 @@ function detectarOrganismoYSedeDeDocumento(textoPdf, nombreArchivo, gem) {
     if (mCuit) cuitDetectado = `${mCuit[1]}${mCuit[2]}${mCuit[3]}`;
   }
 
-  // 2. Detectar Organismo (CUIT -> Gemini IA -> alias/nombre en texto)
-  let organismoDetectado = '';
-  if (cuitDetectado && cuitDetectado.length === 11) {
-    const estCuit = todosEst.find(e => String(e.cuit || '').replace(/\D/g, '') === cuitDetectado);
-    if (estCuit && estCuit.organismo) {
-      organismoDetectado = estCuit.organismo;
-    }
-  }
-  const orgsUnicos = obtenerOrganismosUnicosLegajo();
-  if (!organismoDetectado && gem && gem.organismo) {
-    const matchGemOrg = orgsUnicos.find(o => o === gem.organismo || sonOrganismosCoincidentes(o, gem.organismo));
-    if (matchGemOrg) organismoDetectado = matchGemOrg;
-  }
-  if (!organismoDetectado) {
-    for (const o of orgsUnicos) {
-      const oNorm = normalizarTextoDeteccionSede(o);
-      if (oNorm && corpusNorm.includes(oNorm)) {
-        organismoDetectado = o;
-        break;
-      }
-    }
-  }
-  if (!organismoDetectado) {
-    const aliasOrgs = [
-      { re: /\b(jefatura\s+de\s+la?\s*policia|policia\s+de\s+(la\s+provincia\s+de\s+)?entre\s+rios|policia\s+de\s+er)\b|^pol[_\-\s\d]/i, hint: 'POLICIA' },
-      { re: /\badministradora\s+tributaria|\bater\b/i, hint: 'ADMINISTRADORA TRIBUTARIA' },
-      { re: /\bcaja\s+de\s+jubilaciones\b/i, hint: 'CAJA DE JUBILACIONES' },
-      { re: /\bsecretaria\s+de\s+energia\b/i, hint: 'ENERGIA' },
-      { re: /\bente\s+de\s+promocion\b|\burdinarrain\b/i, hint: 'URDINARRAIN' },
-      { re: /\bicab\b|bromatologia/i, hint: 'BROMATOLOGIA' },
-      { re: /\bministerio\s+de\s+gobierno\b/i, hint: 'MINISTERIO DE GOBIERNO' },
-      { re: /\bministerio\s+de\s+salud\b/i, hint: 'MINISTERIO DE SALUD' },
-      { re: /\btribunal\s+de\s+cuentas\b/i, hint: 'TRIBUNAL DE CUENTAS' },
-      { re: /\buader\b|universidad\s+autonoma/i, hint: 'UNIVERSIDAD' }
-    ];
-    for (const al of aliasOrgs) {
-      if (al.re.test(corpusNorm) || al.re.test(nombreArchivo || '')) {
-        const hit = orgsUnicos.find(o => normalizarTextoDeteccionSede(o).includes(al.hint.toLowerCase()));
-        if (hit) {
-          organismoDetectado = hit;
-          break;
-        }
-      }
-    }
-  }
-
-  // 3. Detectar N° de Establecimiento (priorizar Gemini IA -> prefijo explícito en PDF -> nombre archivo)
+  // 2. Detectar N° de Establecimiento (priorizar Gemini IA -> prefijo explícito en PDF -> nombre archivo)
   let nroEstabDetectado = '';
   if (gem && gem.nroEstab !== undefined && gem.nroEstab !== null && String(gem.nroEstab).trim() !== '') {
     const nGem = parseInt(String(gem.nroEstab).replace(/\D/g, ''), 10);
@@ -6662,6 +6675,60 @@ function detectarOrganismoYSedeDeDocumento(textoPdf, nombreArchivo, gem) {
   if (!nroEstabDetectado && nombreArchivo) {
     const metaNom = extraerMetadataDeNombreArchivo(nombreArchivo);
     if (metaNom && metaNom.nroEstab) nroEstabDetectado = String(metaNom.nroEstab);
+  }
+
+  // 3. Obtener TODOS los organismos que comparten el CUIT detectado (no usar .find(), varios organismos provinciales comparten 30-67119808-1)
+  const orgsUnicos = obtenerOrganismosUnicosLegajo();
+  let orgsPorCuit = [];
+  if (cuitDetectado && cuitDetectado.length === 11) {
+    const setCuitOrgs = new Set();
+    todosEst.forEach(e => {
+      if (e && e.organismo && String(e.cuit || '').replace(/\D/g, '') === cuitDetectado) {
+        setCuitOrgs.add(e.organismo);
+      }
+    });
+    orgsPorCuit = Array.from(setCuitOrgs);
+  }
+
+  const orgsCandidatos = orgsPorCuit.length > 0 ? orgsPorCuit : orgsUnicos;
+  let organismoDetectado = '';
+
+  if (orgsPorCuit.length === 1) {
+    organismoDetectado = orgsPorCuit[0];
+  } else {
+    // Desambiguar entre los candidatos usando Gemini IA -> nombre archivo -> cabecera PDF -> cuerpo PDF
+    organismoDetectado = resolverOrganismoEnTexto(orgsCandidatos, textoPrioritario, textoPdf || '', nombreArchivo || '', gem);
+  }
+
+  // Prioridad 3: Si el CUIT es compartido y el texto/nombre no alcanzó para desambiguar, usar el N° de establecimiento
+  if (!organismoDetectado && orgsPorCuit.length > 1 && nroEstabDetectado) {
+    const nBusc = parseInt(nroEstabDetectado, 10);
+    const conEseNro = todosEst.filter(e =>
+      orgsPorCuit.includes(e.organismo) && parseInt(e.nroEstab, 10) === nBusc
+    );
+    const orgsConNro = Array.from(new Set(conEseNro.map(e => e.organismo)));
+    if (orgsConNro.length === 1) {
+      organismoDetectado = orgsConNro[0];
+    } else if (conEseNro.length > 1 && textoNorm.length > 20) {
+      const stopWords = new Set(['parana', 'entre', 'rios', 'calle', 'avenida', 'ruta', 'estab', 'establecimiento', 'direccion', 'general', 'division', 'seccion', 'jefatura', 'policia', 'provincia', 'depto', 'departamento', 'sin', 'data', 'norte', 'sur', 'este', 'oeste', 'casa', 'central', 'oficina', 'dependencia']);
+      let mejor = null;
+      let mejorScore = 0;
+      for (const e of conEseNro) {
+        const refNom = normalizarTextoDeteccionSede(`${e.nombreEstablecimiento || ''} ${e.domicilio || ''} ${e.localidad || ''}`);
+        const tokens = refNom.split(' ').filter(t => t.length >= 4 && !stopWords.has(t));
+        let hits = 0;
+        for (const t of tokens) {
+          if (textoNorm.includes(t)) hits++;
+        }
+        if (hits > mejorScore) {
+          mejorScore = hits;
+          mejor = e;
+        }
+      }
+      if (mejor && mejorScore > 0) {
+        organismoDetectado = mejor.organismo;
+      }
+    }
   }
 
   // 4. Resolver establecimiento estrictamente dentro del Organismo detectado
@@ -6694,18 +6761,11 @@ function detectarOrganismoYSedeDeDocumento(textoPdf, nombreArchivo, gem) {
     }
   } else if (nroEstabDetectado) {
     // Si no se detectó organismo: solo resolver si existe una ÚNICA sede con ese número
-    // o si el nombre de archivo trae prefijo explícito de organismo (ej: POL_041)
     const nBusc = parseInt(nroEstabDetectado, 10);
     const matches = todosEst.filter(e => parseInt(e.nroEstab, 10) === nBusc);
     if (matches.length === 1) {
       estMatch = matches[0];
       organismoDetectado = estMatch.organismo;
-    } else if (matches.length > 1 && /\bpol[_\-\s]*0*\d+/i.test(nombreArchivo || '')) {
-      const polHit = matches.find(e => normalizarTextoDeteccionSede(e.organismo).includes('policia'));
-      if (polHit) {
-        estMatch = polHit;
-        organismoDetectado = polHit.organismo;
-      }
     }
   }
 
