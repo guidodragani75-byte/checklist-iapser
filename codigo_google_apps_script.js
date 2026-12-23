@@ -790,6 +790,15 @@ function doGet(e) {
 function doPost(e) {
   try {
     var data = JSON.parse(e.postData.contents);
+
+    // ========================================================
+    // CASO 0: ANÁLISIS DE DOCUMENTO CON GEMINI IA (OPCIONAL SI TIENE GEMINI_API_KEY)
+    // ========================================================
+    if (data.tipoOperacion === "analizar_documento_gemini" || data.action === "analyzeLegajoDoc") {
+      return ContentService.createTextOutput(JSON.stringify(analizarDocumentoLegajoGeminiLocal_(data)))
+        .setMimeType(ContentService.MimeType.JSON);
+    }
+
     var ss = getSpreadsheet();
 
     // ========================================================
@@ -3129,4 +3138,122 @@ function papeleraArchivosPorNombre(nombre) {
     Logger.log("Aviso búsqueda por nombre '" + nombre + "': " + e);
   }
   return cant;
+}
+
+/**
+ * Clasifica un documento HyS (CV vs Informe vs Protocolos) y extrae su fecha real usando Gemini IA.
+ * Requiere GEMINI_API_KEY en Propiedades del Script.
+ */
+function analizarDocumentoLegajoGeminiLocal_(p) {
+  var key = "";
+  try {
+    key = (PropertiesService.getScriptProperties().getProperty("GEMINI_API_KEY") || "").trim();
+  } catch (e) {}
+  if (!key) return { ok: false, fallback: true, reason: "no_api_key" };
+
+  var b64 = p.fileBase64 || p.pdfBase64 || "";
+  if (!b64) return { ok: false, error: "Falta fileBase64" };
+  var mime = String(p.mimeType || "application/pdf").toLowerCase().trim();
+  if (mime === "image/jpg") mime = "image/jpeg";
+  var mimesValidos = { "application/pdf": true, "image/jpeg": true, "image/png": true, "image/webp": true };
+  if (!mimesValidos[mime]) return { ok: false, fallback: true, reason: "unsupported_mime_" + mime };
+
+  var bytes = Utilities.base64Decode(b64);
+  if (bytes.length > 15 * 1024 * 1024) return { ok: false, fallback: true, reason: "file_too_large" };
+
+  var model = "gemini-3.5-flash-lite";
+  var infoExtra = [];
+  if (p.nombreArchivo) infoExtra.push("Nombre original del archivo: " + String(p.nombreArchivo).slice(0, 180));
+  if (p.numPages && Number(p.numPages) > 0) infoExtra.push("Cantidad de páginas del PDF: " + Number(p.numPages));
+
+  var prompt = [
+    "Analizá este documento de Higiene y Seguridad Laboral (Argentina, ART IAPSER / Legajo Digital HyS).",
+    infoExtra.length ? infoExtra.join(" | ") : "",
+    "Devolvé SOLO un JSON válido con las claves exactas:",
+    '{"tipoActividad":"","fecha":"","confianza":"alta","motivo":""}',
+    "",
+    'REGLA CRÍTICA — DIFERENCIACIÓN ENTRE "constancia_visita" (CV) E "informe_tecnico" (INFORME):',
+    '- "constancia_visita" (CV): Suele ser 1 sola hoja (excepcionalmente 2 si es frente/dorso breve). Es una constancia/acta breve de visita in situ donde el preventor/profesional deja asentado qué hizo o qué visitó en esa fecha, con datos básicos del establecimiento y firmas de las partes. NO tiene desarrollo extenso de gestión ni galería fotográfica.',
+    '- "informe_tecnico" (Informe Fotográfico / Informe de Gestión / Relevamiento): Cuenta con más información y desarrolla toda la gestión realizada (habitualmente 2 o más páginas, con relevamiento detallado, hallazgos/desvíos, recomendaciones/plan de mejoras, tablas de gestión, registro/galería fotográfica o conclusiones). IMPORTANTE: aunque el informe mencione una visita en la portada o tenga firmas, si tiene desarrollo completo de gestión o varias páginas con fotos/desvíos es "informe_tecnico", NO "constancia_visita".',
+    "",
+    'VALORES PERMITIDOS para "tipoActividad" (elegí exactamente uno):',
+    '- "constancia_visita": Constancia de Visita (CV) — 1 hoja breve donde cuenta qué hizo + firmas.',
+    '- "informe_tecnico": Informe Fotográfico / Informe Técnico / Relevamiento de gestión completo.',
+    '- "confeccion_rgrl": RGRL (Relevamiento General de Riesgos Laborales, Res. SRT 463/09, Anexo I, Dec. 351/79, planilla Sí/No/No Aplica).',
+    '- "confeccion_rar": RAR (Relevamiento de Agentes de Riesgo, nómina de personal expuesto, códigos ESOP).',
+    '- "muestra_agua": Toma de muestra de agua in situ / cadena de custodia / remisión a laboratorio (sin resultados de ensayo).',
+    '- "analisis_agua": Análisis de agua (protocolo/certificado de laboratorio con resultados físico-químicos o bacteriológicos: cloro, turbiedad, aerobios, E. coli, Pseudomonas).',
+    '- "medicion_pat": Protocolo Res. SRT 900/15 de medición de Puesta a Tierra (PAT) y continuidad de masas (telurímetro, Ohm).',
+    '- "medicion_ruido": Protocolo Res. SRT 85/12 de medición de ruido / nivel sonoro (sonómetro, dosímetro, dB(A), LAeq).',
+    '- "medicion_iluminacion": Protocolo Res. SRT 84/12 de medición de iluminación (luxómetro, tabla de puntos medidos en Lux). NO confundir con un informe fotográfico que solo menciona falta de luminarias o luces de emergencia.',
+    '- "res_886": Protocolo/planillas de Ergonomía Res. SRT 886/15 (NAM, levantamiento de cargas, TME).',
+    '- "capacitaciones": Registro/planilla de asistencia a capacitación, temario y firmas de asistentes.',
+    '- "carga_fuego": Estudio/memoria de cálculo de Carga de Fuego (Dec. 351/79 Anexo VII, potencial extintor).',
+    '- "simulacro": Informe/acta de Simulacro de Evacuación (tiempos de evacuación, rol de emergencias).',
+    '- "vigilancia_svcc": Vigilancia de Agentes Cancerígenos (SVCC, Res. SRT 81/19).',
+    "",
+    'REGLAS PARA "fecha":',
+    '- Devolvé la fecha real en que se realizó la visita, medición, capacitación o emisión del documento en formato ISO estricto "YYYY-MM-DD".',
+    '- En Argentina las fechas están en formato DD/MM/YYYY o DD-MM-YYYY (ej: 04/11/2026 es 4 de noviembre -> "2026-11-04", NUNCA 11 de abril).',
+    "- NO uses fechas de vencimiento, próxima visita, renovación, calibración de instrumentos ni fechas de normativas (Dec. 351/79, Res. 84/12, Res. 900/15, etc.).",
+    '- Leé con atención fechas manuscritas o impresas en el encabezado o pie de firma. Si no figura ninguna fecha clara, devolvé "".',
+    '- "confianza": "alta", "media" o "baja".',
+    '- "motivo": explicación muy breve (máx 90 caracteres) indicando páginas y criterio usado.'
+  ].filter(Boolean).join("\n");
+
+  var endpoint = "https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent?key=" + encodeURIComponent(key);
+  var body = {
+    contents: [{
+      parts: [
+        { text: prompt },
+        { inline_data: { mime_type: mime, data: b64 } }
+      ]
+    }],
+    generationConfig: { responseMimeType: "application/json", temperature: 0 }
+  };
+
+  var fetchOpts = {
+    method: "post",
+    contentType: "application/json",
+    payload: JSON.stringify(body),
+    muteHttpExceptions: true
+  };
+  var res = UrlFetchApp.fetch(endpoint, fetchOpts);
+  var code = res.getResponseCode();
+  if (code === 429 || code === 503) {
+    Utilities.sleep(1500);
+    res = UrlFetchApp.fetch(endpoint, fetchOpts);
+    code = res.getResponseCode();
+  }
+  if (code < 200 || code >= 300) {
+    return { ok: false, fallback: true, reason: "gemini_http_" + code };
+  }
+  var parsed = JSON.parse(res.getContentText());
+  var txt = parsed && parsed.candidates && parsed.candidates[0] && parsed.candidates[0].content &&
+            parsed.candidates[0].content.parts && parsed.candidates[0].content.parts[0] &&
+            parsed.candidates[0].content.parts[0].text;
+  if (!txt) return { ok: false, fallback: true, reason: "empty_response" };
+  var data = JSON.parse(txt.replace(/```json|```/g, "").trim());
+
+  var tiposValidos = {
+    constancia_visita: true, informe_tecnico: true, confeccion_rgrl: true, confeccion_rar: true,
+    muestra_agua: true, analisis_agua: true, medicion_pat: true, medicion_ruido: true,
+    medicion_iluminacion: true, res_886: true, capacitaciones: true, carga_fuego: true,
+    simulacro: true, vigilancia_svcc: true
+  };
+  var tipoActividad = tiposValidos[data.tipoActividad] ? data.tipoActividad : "";
+  var fecha = "";
+  if (/^\d{4}-\d{2}-\d{2}$/.test(String(data.fecha || ""))) {
+    var yr = parseInt(String(data.fecha).slice(0, 4), 10);
+    if (yr >= 2020 && yr <= 2035) fecha = String(data.fecha);
+  }
+  var confianza = (data.confianza === "alta" || data.confianza === "media" || data.confianza === "baja") ? data.confianza : "media";
+  var motivo = String(data.motivo || "").slice(0, 120);
+
+  return {
+    ok: true,
+    source: "gemini",
+    model: model,
+    data: { tipoActividad: tipoActividad, fecha: fecha, confianza: confianza, motivo: motivo }
+  };
 }

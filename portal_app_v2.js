@@ -9,6 +9,60 @@
 // URL oficial por defecto del Webhook de Google Apps Script
 const DEFAULT_SHEETS_WEBHOOK_URL = 'https://script.google.com/macros/s/AKfycbxJf_ebJ4MZRcbrSSn-K-PJCRZNAUSSfCkRt3LM8gDeKz-o47cQ3bjvXnFcE8-RjsFu/exec';
 
+// Endpoint compartido de Gemini IA (misma API Gemini 3.5 Flash Lite activa en IAPSER Gerenciadas)
+const DEFAULT_GEMINI_OCR_URL = 'https://script.google.com/macros/s/AKfycbw8JBrmXonEGfn0ypWzXRaVrzuPdi8CNN4sqRVtOFvWpKvu1Jeq5_IRyPXN84lX8xqilQ/exec';
+
+let _geminiLegajoDisponible = null; // null = sin probar, true/false cacheado por sesión
+
+/**
+ * Envía el PDF o imagen a la API Gemini IA (via Apps Script) para clasificar
+ * con precisión el tipo de documento (CV 1 hoja vs Informe de gestión vs protocolos)
+ * y extraer la fecha real de la actividad. Devuelve null si no está disponible o excede 14.5 MB.
+ */
+async function analizarDocumentoConGemini(fileBase64, mimeType, nombreArchivo, numPages = 0) {
+  if (!fileBase64 || _geminiLegajoDisponible === false) return null;
+  // Límite seguro de payload Apps Script / Gemini (~14.5 MB decodificados)
+  if (fileBase64.length * 0.75 > 14.5 * 1024 * 1024) {
+    console.warn('Gemini IA omitido (archivo supera 14.5 MB), usando respaldo local:', nombreArchivo);
+    return null;
+  }
+  const mime = String(mimeType || 'application/pdf').toLowerCase().trim();
+  const payload = JSON.stringify({
+    action: 'analyzeLegajoDoc',
+    fileBase64: fileBase64,
+    mimeType: mime === 'image/jpg' ? 'image/jpeg' : mime,
+    nombreArchivo: nombreArchivo || '',
+    numPages: Number(numPages) || 0
+  });
+  try {
+    const resp = await fetch(DEFAULT_GEMINI_OCR_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: payload
+    });
+    const j = await resp.json();
+    if (j && j.ok && j.data) {
+      _geminiLegajoDisponible = true;
+      return {
+        source: 'gemini',
+        model: j.model || 'gemini-3.5-flash-lite',
+        tipoActividad: j.data.tipoActividad || '',
+        fecha: j.data.fecha || '',
+        confianza: j.data.confianza || 'media',
+        motivo: j.data.motivo || ''
+      };
+    }
+    if (j && j.reason === 'no_api_key') {
+      _geminiLegajoDisponible = false;
+    } else if (j && !j.ok) {
+      console.warn('Gemini IA respaldo local:', j.reason || j.error || j);
+    }
+  } catch (err) {
+    console.warn('Gemini IA no disponible, usando respaldo OCR local:', err);
+  }
+  return null;
+}
+
 // Claves de LocalStorage
 const STORAGE_KEYS = {
   LEGAJO_DB: 'iapser_legajo_actividades_v1',
@@ -4932,6 +4986,9 @@ async function procesarOcrYTextoDeArchivo(file, arrayBuffer) {
   let tipoEncontrado = null;
   let origenOcr = '';
   let fullExtractedText = '';
+  let numPages = 0;
+  let usadoGemini = false;
+  let geminiMotivo = '';
 
   try {
     const isPdf = (file.type === 'application/pdf') || (file.name && file.name.toLowerCase().endsWith('.pdf'));
@@ -4942,13 +4999,43 @@ async function procesarOcrYTextoDeArchivo(file, arrayBuffer) {
       loadingBadge.style.display = 'flex';
     }
 
-    // A. Si es PDF, intentar lectura de texto digital con PDF.js
+    // 0. Detectar cantidad de páginas si es PDF (muy rápido) y consultar primero a Gemini IA
+    let pdfDocCached = null;
     if (isPdf && arrayBuffer && window.pdfjsLib) {
+      try {
+        const typedArray = new Uint8Array(arrayBuffer);
+        pdfDocCached = await pdfjsLib.getDocument({ data: typedArray }).promise;
+        numPages = pdfDocCached.numPages || 0;
+      } catch (ePdfCount) {
+        console.warn('Aviso al contar páginas PDF:', ePdfCount);
+      }
+    }
+
+    if (typeof archivoSeleccionadoBase64 === 'string' && archivoSeleccionadoBase64) {
+      if (loadingTxt) loadingTxt.textContent = 'Analizando documento con Gemini IA (tipo y fecha)...';
+      const mime = file.type || (isPdf ? 'application/pdf' : 'image/jpeg');
+      const gem = await analizarDocumentoConGemini(archivoSeleccionadoBase64, mime, file.name, numPages);
+      if (gem) {
+        usadoGemini = true;
+        geminiMotivo = gem.motivo || '';
+        if (gem.tipoActividad && CATALOGO_ACTIVIDADES[gem.tipoActividad]) {
+          const catGem = CATALOGO_ACTIVIDADES[gem.tipoActividad];
+          tipoEncontrado = { id: catGem.id, nombre: catGem.nombre, icono: catGem.icono, codigo: catGem.codigo };
+        }
+        if (gem.fecha) {
+          fechaEncontrada = gem.fecha;
+          origenOcr = 'Gemini IA';
+        }
+      }
+    }
+
+    // A. Respaldo local PDF.js + Tesseract solo si Gemini no devolvió tipo o fecha
+    if ((!fechaEncontrada || !tipoEncontrado) && isPdf && arrayBuffer && window.pdfjsLib) {
       try {
         if (loadingTxt) loadingTxt.textContent = 'Analizando interior del PDF (texto digital)...';
 
-        const typedArray = new Uint8Array(arrayBuffer);
-        const pdf = await pdfjsLib.getDocument({ data: typedArray }).promise;
+        const pdf = pdfDocCached || await pdfjsLib.getDocument({ data: new Uint8Array(arrayBuffer) }).promise;
+        numPages = pdf.numPages || numPages;
         const maxPags = Math.min(pdf.numPages, 3);
         let extractedText = '';
 
@@ -4962,14 +5049,18 @@ async function procesarOcrYTextoDeArchivo(file, arrayBuffer) {
         fullExtractedText += ' ' + extractedText;
 
         if (extractedText.trim().length > 25) {
-          const f = buscarFechasEnTexto(extractedText);
-          if (f) {
-            fechaEncontrada = f;
-            origenOcr = 'interior del PDF (texto digital)';
+          if (!fechaEncontrada) {
+            const f = buscarFechasEnTexto(extractedText);
+            if (f) {
+              fechaEncontrada = f;
+              origenOcr = 'interior del PDF (texto digital)';
+            }
           }
-          const t = detectarTipoActividadDeTexto(extractedText, file ? file.name : '');
-          if (t) {
-            tipoEncontrado = t;
+          if (!tipoEncontrado) {
+            const t = detectarTipoActividadDeTexto(extractedText, file ? file.name : '', numPages);
+            if (t) {
+              tipoEncontrado = t;
+            }
           }
         }
 
@@ -5004,7 +5095,7 @@ async function procesarOcrYTextoDeArchivo(file, arrayBuffer) {
               }
             }
             if (!tipoEncontrado) {
-              const tOcr = detectarTipoActividadDeTexto(ocrResult.data.text, file ? file.name : '');
+              const tOcr = detectarTipoActividadDeTexto(ocrResult.data.text, file ? file.name : '', numPages);
               if (tOcr) tipoEncontrado = tOcr;
             }
           }
@@ -5014,8 +5105,8 @@ async function procesarOcrYTextoDeArchivo(file, arrayBuffer) {
       }
     }
 
-    // C. Si es una imagen directa (JPG, PNG), ejecutar OCR con Tesseract.js
-    if (isImage && window.Tesseract) {
+    // C. Si es una imagen directa (JPG, PNG) y faltan datos, ejecutar OCR local con Tesseract.js
+    if ((!fechaEncontrada || !tipoEncontrado) && isImage && window.Tesseract) {
       if (loadingTxt) loadingTxt.textContent = 'Ejecutando OCR sobre la imagen...';
 
       const ocrResult = await Tesseract.recognize(file, 'spa', {
@@ -5028,19 +5119,23 @@ async function procesarOcrYTextoDeArchivo(file, arrayBuffer) {
 
       if (ocrResult && ocrResult.data && ocrResult.data.text) {
         fullExtractedText += ' ' + ocrResult.data.text;
-        const fImg = buscarFechasEnTexto(ocrResult.data.text);
-        if (fImg) {
-          fechaEncontrada = fImg;
-          origenOcr = 'OCR en imagen';
+        if (!fechaEncontrada) {
+          const fImg = buscarFechasEnTexto(ocrResult.data.text);
+          if (fImg) {
+            fechaEncontrada = fImg;
+            origenOcr = 'OCR en imagen';
+          }
         }
-        const tImg = detectarTipoActividadDeTexto(ocrResult.data.text, file ? file.name : '');
-        if (tImg) tipoEncontrado = tImg;
+        if (!tipoEncontrado) {
+          const tImg = detectarTipoActividadDeTexto(ocrResult.data.text, file ? file.name : '', 1);
+          if (tImg) tipoEncontrado = tImg;
+        }
       }
     }
 
     // D. Si aún no encontramos el tipo en el texto interior, evaluar nombre del archivo
     if (!tipoEncontrado && file && file.name) {
-      tipoEncontrado = detectarTipoActividadDeTexto('', file.name);
+      tipoEncontrado = detectarTipoActividadDeTexto('', file.name, numPages);
     }
   } catch (errGlobal) {
     console.warn('Aviso en proceso OCR:', errGlobal);
@@ -5051,20 +5146,22 @@ async function procesarOcrYTextoDeArchivo(file, arrayBuffer) {
     }
   }
 
-  // 1. Si identificamos el formulario por OCR, actualizar desplegable (a menos que ya se haya fijado por nombre)
+  // 1. Actualizar tipo de documento (Gemini IA tiene prioridad porque lee el contenido real del PDF)
   if (tipoEncontrado) {
-    if (window._tipoFijadoPorNombre) {
-      console.log('Tipo de actividad determinado por nombre de archivo prevalece sobre OCR:', window._tipoFijadoPorNombre);
+    if (!usadoGemini && window._tipoFijadoPorNombre) {
+      console.log('Tipo de actividad determinado por nombre de archivo prevalece sobre OCR local:', window._tipoFijadoPorNombre);
     } else {
       cambiarActividadEnModal(tipoEncontrado.id, true /* esPorOcr */);
-      mostrarToast(`✨ Clasificación OCR precisa: ${tipoEncontrado.nombre}`);
+      mostrarToast(usadoGemini
+        ? `✨ Gemini IA: ${tipoEncontrado.nombre}${geminiMotivo ? ' (' + geminiMotivo + ')' : ''}`
+        : `✨ Clasificación OCR precisa: ${tipoEncontrado.nombre}`);
     }
   }
 
-  // 2. Si encontramos la fecha en el interior del documento, actualizar UI (a menos que ya se haya fijado por nombre)
+  // 2. Actualizar fecha (Gemini IA tiene prioridad porque lee la fecha real del documento)
   if (fechaEncontrada && inputFecha) {
-    if (window._fechaFijadaPorNombre) {
-      console.log('Fecha técnica determinada por nombre de archivo prevalece sobre OCR:', window._fechaFijadaPorNombre);
+    if (!usadoGemini && window._fechaFijadaPorNombre) {
+      console.log('Fecha técnica determinada por nombre de archivo prevalece sobre OCR local:', window._fechaFijadaPorNombre);
     } else {
       inputFecha.value = fechaEncontrada;
       actualizarPreviewNombreArchivo();
@@ -5407,7 +5504,7 @@ function animarProgreso(bar, label, targetPercent, text) {
  * 1) INFORME FOTOGRÁFICO vs MEDICIÓN DE ILUMINACIÓN (evita que fotos o desvíos con palabras "iluminación/luces" se confundan con Res. 84/12)
  * 2) CONSTANCIA DE VISITA (CV oficial SRT) vs INFORME TÉCNICO / FOTOGRÁFICO (evita que un informe con fecha de visita se tome como CV o que un CV con "motivo de visita: informe" se degrade a informe).
  */
-function detectarTipoActividadDeTexto(texto, nombreArchivo = '') {
+function detectarTipoActividadDeTexto(texto, nombreArchivo = '', numPages = 0) {
   const t = String(texto || '').toLowerCase();
   const fn = String(nombreArchivo || '').toLowerCase();
   if (!t && !fn) return null;
@@ -5644,6 +5741,28 @@ function detectarTipoActividadDeTexto(texto, nombreArchivo = '') {
     if (headerText.includes('protocolo') && (headerText.includes('iluminaci') || tieneNormaIlum) && (tieneLuxometro || tieneTablaLux)) {
       scores.informe_tecnico -= 140;
       scores.constancia_visita -= 140;
+    }
+
+    // ================= 5. HEURÍSTICA POR CANTIDAD DE PÁGINAS (CV 1 HOJA vs INFORME MULTI-PÁGINA) =================
+    if (numPages === 1) {
+      // Una sola hoja sin galería fotográfica ni protocolo técnico específico suele ser Constancia de Visita (CV)
+      const tieneProtocoloEspecifico = (
+        scores.medicion_iluminacion >= 80 || scores.medicion_ruido >= 80 ||
+        scores.medicion_pat >= 80 || scores.analisis_agua >= 80 ||
+        scores.muestra_agua >= 80 || scores.confeccion_rar >= 80 ||
+        scores.confeccion_rgrl >= 80 || scores.carga_fuego >= 80 ||
+        scores.capacitaciones >= 80 || scores.simulacro >= 80 || scores.res_886 >= 80
+      );
+      if (!tieneMarcadoresFoto && !tieneProtocoloEspecifico) {
+        scores.constancia_visita += 80;
+      }
+    } else if (numPages >= 3 || (numPages === 2 && t.length > 2200)) {
+      // Documentos extensos con varias páginas y desarrollo de gestión son Informes, no CV
+      const esNombreCvExplicito = fn.includes('_cv_') || fn.includes('constancia_visita');
+      if (!esNombreCvExplicito) {
+        scores.informe_tecnico += 110;
+        scores.constancia_visita -= 150;
+      }
     }
   }
 
@@ -6042,62 +6161,104 @@ async function procesarOcrItemLote(item) {
       let extractedText = '';
       let fechaEncontrada = null;
       let origenFecha = '';
+      let tipoGemini = null;
+      let numPages = 0;
+      let pdfDocCached = null;
 
       try {
         const isPdf = (item.type === 'application/pdf') || (item.ext === 'pdf') || (item.originalName && item.originalName.toLowerCase().endsWith('.pdf'));
 
+        // 0. Contar páginas si es PDF (muy rápido)
         if (isPdf && typeof item.file.arrayBuffer === 'function' && window.pdfjsLib) {
-          const arrayBuffer = await item.file.arrayBuffer();
-          const typedArray = new Uint8Array(arrayBuffer);
-          const pdf = await pdfjsLib.getDocument({ data: typedArray }).promise;
-          const maxPags = Math.min(pdf.numPages, 3);
-
-          for (let p = 1; p <= maxPags; p++) {
-            const page = await pdf.getPage(p);
-            const textContent = await page.getTextContent();
-            extractedText += textContent.items.map(it => it.str).join(' ') + ' ';
+          try {
+            const arrayBuffer = await item.file.arrayBuffer();
+            const typedArray = new Uint8Array(arrayBuffer);
+            pdfDocCached = await pdfjsLib.getDocument({ data: typedArray }).promise;
+            numPages = pdfDocCached.numPages || 0;
+            item.numPages = numPages;
+          } catch (errCount) {
+            console.warn('Aviso conteo páginas lote:', errCount);
           }
+        }
 
-          if (extractedText.trim().length > 30) {
-            fechaEncontrada = buscarFechasEnTexto(extractedText);
-            if (fechaEncontrada) origenFecha = 'interior del PDF';
+        // 1. PRIORIDAD: Análisis con Gemini IA (misma API que IAPSER Gerenciadas)
+        const mime = item.type || (isPdf ? 'application/pdf' : 'image/jpeg');
+        const gem = await analizarDocumentoConGemini(item.base64, mime, item.originalName, numPages);
+        if (gem) {
+          item.ocrSource = 'gemini';
+          item.ocrMotivo = gem.motivo || '';
+          if (gem.tipoActividad && CATALOGO_ACTIVIDADES[gem.tipoActividad]) {
+            tipoGemini = CATALOGO_ACTIVIDADES[gem.tipoActividad];
           }
+          if (gem.fecha) {
+            fechaEncontrada = gem.fecha;
+            origenFecha = 'Gemini IA';
+          }
+        }
 
-          // Si no hay texto digital o no se halló fecha, probar OCR sobre página 1 escaneada
-          if ((!fechaEncontrada || extractedText.trim().length < 20) && window.Tesseract) {
-            const page1 = await pdf.getPage(1);
-            const viewport = page1.getViewport({ scale: 2.0 });
-            const canvas = document.createElement('canvas');
-            const context = canvas.getContext('2d');
-            canvas.width = viewport.width;
-            canvas.height = viewport.height;
-            await page1.render({ canvasContext: context, viewport: viewport }).promise;
+        // 2. RESPALDO LOCAL (PDF.js + Tesseract) solo si Gemini no devolvió tipo o fecha
+        if (!tipoGemini || !fechaEncontrada) {
+          if (isPdf && (pdfDocCached || (typeof item.file.arrayBuffer === 'function' && window.pdfjsLib))) {
+            const pdf = pdfDocCached || await pdfjsLib.getDocument({ data: new Uint8Array(await item.file.arrayBuffer()) }).promise;
+            numPages = pdf.numPages || numPages;
+            const maxPags = Math.min(pdf.numPages, 3);
 
-            const ocrRes = await Tesseract.recognize(canvas, 'spa');
-            if (ocrRes && ocrRes.data && ocrRes.data.text) {
-              extractedText += ' ' + ocrRes.data.text;
-              const fOcr = buscarFechasEnTexto(ocrRes.data.text);
-              if (fOcr) {
-                fechaEncontrada = fOcr;
-                origenFecha = 'OCR en escaneo';
+            for (let p = 1; p <= maxPags; p++) {
+              const page = await pdf.getPage(p);
+              const textContent = await page.getTextContent();
+              extractedText += textContent.items.map(it => it.str).join(' ') + ' ';
+            }
+
+            if (!fechaEncontrada && extractedText.trim().length > 30) {
+              fechaEncontrada = buscarFechasEnTexto(extractedText);
+              if (fechaEncontrada) origenFecha = 'interior del PDF';
+            }
+
+            // Si no hay texto digital o no se halló fecha, probar OCR sobre página 1 escaneada
+            if ((!fechaEncontrada || extractedText.trim().length < 20) && window.Tesseract) {
+              const page1 = await pdf.getPage(1);
+              const viewport = page1.getViewport({ scale: 2.0 });
+              const canvas = document.createElement('canvas');
+              const context = canvas.getContext('2d');
+              canvas.width = viewport.width;
+              canvas.height = viewport.height;
+              await page1.render({ canvasContext: context, viewport: viewport }).promise;
+
+              const ocrRes = await Tesseract.recognize(canvas, 'spa');
+              if (ocrRes && ocrRes.data && ocrRes.data.text) {
+                extractedText += ' ' + ocrRes.data.text;
+                if (!fechaEncontrada) {
+                  const fOcr = buscarFechasEnTexto(ocrRes.data.text);
+                  if (fOcr) {
+                    fechaEncontrada = fOcr;
+                    origenFecha = 'OCR en escaneo';
+                  }
+                }
               }
             }
-          }
-        } else if (window.Tesseract) {
-          // Imagen directa JPG / PNG
-          const ocrResImg = await Tesseract.recognize(item.file, 'spa');
-          if (ocrResImg && ocrResImg.data && ocrResImg.data.text) {
-            extractedText = ocrResImg.data.text;
-            fechaEncontrada = buscarFechasEnTexto(extractedText);
-            if (fechaEncontrada) origenFecha = 'OCR en imagen';
+          } else if (window.Tesseract) {
+            // Imagen directa JPG / PNG
+            const ocrResImg = await Tesseract.recognize(item.file, 'spa');
+            if (ocrResImg && ocrResImg.data && ocrResImg.data.text) {
+              extractedText = ocrResImg.data.text;
+              if (!fechaEncontrada) {
+                fechaEncontrada = buscarFechasEnTexto(extractedText);
+                if (fechaEncontrada) origenFecha = 'OCR en imagen';
+              }
+            }
           }
         }
       } catch(errOcr) {
         console.warn('Aviso en OCR para', item.originalName, errOcr);
       }
 
-      // Si el archivo ya traía fecha explícita en su nombre, se respeta la prioridad del nombre
-      if (item.fechaFijadaPorNombre) {
+      // Aplicar Fecha: Gemini IA prevalece sobre nombre de archivo; si fue OCR local, respeta fecha del nombre
+      if (origenFecha === 'Gemini IA' && fechaEncontrada) {
+        item.fecha = fechaEncontrada;
+        item.fechaDdmmaaa = formatearFechaDdmmaaa(fechaEncontrada);
+        item.fechaDetectada = item.fechaDdmmaaa;
+        item.origenFecha = origenFecha;
+      } else if (item.fechaFijadaPorNombre) {
         console.log('Fecha de item lote conservada desde nombre de archivo:', item.fechaDdmmaaa);
       } else if (fechaEncontrada) {
         item.fecha = convertirDdmmaaaAIso(fechaEncontrada);
@@ -6106,11 +6267,14 @@ async function procesarOcrItemLote(item) {
         item.origenFecha = origenFecha;
       }
 
-      // Si el archivo ya traía tipo específico en su nombre (ej: FOTO o CV), se preserva la prioridad del nombre
-      if (item.actDetectadaPorNombre) {
+      // Aplicar Tipo de Documento: Gemini IA prevalece porque lee el contenido y páginas reales
+      if (tipoGemini) {
+        item.actTipo = tipoGemini.id;
+        item.actDetectada = tipoGemini.nombre;
+      } else if (item.actDetectadaPorNombre) {
         console.log('Tipo de actividad de lote conservado desde nombre de archivo:', item.actDetectada);
       } else {
-        const detectada = detectarTipoActividadDeTexto(extractedText, item.originalName);
+        const detectada = detectarTipoActividadDeTexto(extractedText, item.originalName, numPages);
         if (detectada) {
           item.actTipo = detectada.id;
           item.actDetectada = detectada.nombre;
@@ -6163,15 +6327,23 @@ function renderFastBatchList() {
 
     let ocrBadgeHtml = '';
     if (item.ocrStatus === 'processing') {
-      ocrBadgeHtml = `<span id="ocr-badge-${item.id}" class="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full"><i class="fa-solid fa-spinner fa-spin text-amber-600"></i> Analizando OCR...</span>`;
+      ocrBadgeHtml = `<span id="ocr-badge-${item.id}" class="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full"><i class="fa-solid fa-spinner fa-spin text-amber-600"></i> Analizando IA...</span>`;
     } else if (item.actDetectada || item.fechaDetectada || item.nroEstabDetectado) {
       let desc = [];
+      if (item.ocrSource === 'gemini') desc.push('Gemini IA');
       if (item.nroEstabDetectado) desc.push(`Sede #${item.nroEstabDetectado}`);
       if (item.actDetectada) desc.push(`${item.actDetectada}`);
       if (item.fechaDetectada) {
         desc.push(`${formatearFechaDdmmaaa(item.fechaDetectada)}`);
       }
-      ocrBadgeHtml = `<span id="ocr-badge-${item.id}" class="inline-flex items-center gap-1 text-[11px] font-semibold text-purple-800 bg-purple-50 border border-purple-200 px-2 py-0.5 rounded-full" title="Detectado por nombre / OCR"><i class="fa-solid fa-wand-magic-sparkles text-purple-600"></i> ${escapeHtml(desc.join(' • '))}</span>`;
+      const badgeCls = item.ocrSource === 'gemini'
+        ? 'text-emerald-800 bg-emerald-50 border-emerald-200'
+        : 'text-purple-800 bg-purple-50 border-purple-200';
+      const iconCls = item.ocrSource === 'gemini' ? 'text-emerald-600' : 'text-purple-600';
+      const titleTip = item.ocrSource === 'gemini'
+        ? `Gemini IA${item.ocrMotivo ? ': ' + item.ocrMotivo : ''}`
+        : 'Detectado por nombre / OCR local';
+      ocrBadgeHtml = `<span id="ocr-badge-${item.id}" class="inline-flex items-center gap-1 text-[11px] font-semibold ${badgeCls} border px-2 py-0.5 rounded-full" title="${escapeHtml(titleTip)}"><i class="fa-solid fa-wand-magic-sparkles ${iconCls}"></i> ${escapeHtml(desc.join(' • '))}</span>`;
     } else {
       ocrBadgeHtml = `<span id="ocr-badge-${item.id}" class="inline-flex items-center gap-1 text-[11px] text-slate-500 bg-slate-100 px-2 py-0.5 rounded-full">Manual</span>`;
     }
@@ -6251,15 +6423,23 @@ function actualizarCardItemLote(item) {
   if (containerBadge) {
     let ocrBadgeHtml = '';
     if (item.ocrStatus === 'processing') {
-      ocrBadgeHtml = `<span class="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full"><i class="fa-solid fa-spinner fa-spin text-amber-600"></i> Analizando OCR...</span>`;
+      ocrBadgeHtml = `<span class="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full"><i class="fa-solid fa-spinner fa-spin text-amber-600"></i> Analizando IA...</span>`;
     } else if (item.actDetectada || item.fechaDetectada || item.nroEstabDetectado) {
       let desc = [];
+      if (item.ocrSource === 'gemini') desc.push('Gemini IA');
       if (item.nroEstabDetectado) desc.push(`Sede #${item.nroEstabDetectado}`);
       if (item.actDetectada) desc.push(`${item.actDetectada}`);
       if (item.fechaDetectada) {
         desc.push(`${formatearFechaDdmmaaa(item.fechaDetectada)}`);
       }
-      ocrBadgeHtml = `<span class="inline-flex items-center gap-1 text-[11px] font-semibold text-purple-800 bg-purple-50 border border-purple-200 px-2 py-0.5 rounded-full" title="Detectado por nombre / OCR"><i class="fa-solid fa-wand-magic-sparkles text-purple-600"></i> ${escapeHtml(desc.join(' • '))}</span>`;
+      const badgeCls = item.ocrSource === 'gemini'
+        ? 'text-emerald-800 bg-emerald-50 border-emerald-200'
+        : 'text-purple-800 bg-purple-50 border-purple-200';
+      const iconCls = item.ocrSource === 'gemini' ? 'text-emerald-600' : 'text-purple-600';
+      const titleTip = item.ocrSource === 'gemini'
+        ? `Gemini IA${item.ocrMotivo ? ': ' + item.ocrMotivo : ''}`
+        : 'Detectado por nombre / OCR local';
+      ocrBadgeHtml = `<span class="inline-flex items-center gap-1 text-[11px] font-semibold ${badgeCls} border px-2 py-0.5 rounded-full" title="${escapeHtml(titleTip)}"><i class="fa-solid fa-wand-magic-sparkles ${iconCls}"></i> ${escapeHtml(desc.join(' • '))}</span>`;
     } else {
       ocrBadgeHtml = `<span class="inline-flex items-center gap-1 text-[11px] text-slate-500 bg-slate-100 px-2 py-0.5 rounded-full">Manual</span>`;
     }
