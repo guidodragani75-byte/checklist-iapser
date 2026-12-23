@@ -985,6 +985,157 @@
       cursor: not-allowed;
     }
 
+    /* Split Preview PDF / Imagen al lado del formulario (igual a IAPSER Gerenciadas / Seguimiento) */
+    .split-preview {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 500px;
+      gap: 14px;
+      align-items: start;
+    }
+    @media (max-width: 1100px) {
+      .split-preview {
+        grid-template-columns: 1fr;
+      }
+    }
+    .pdf-pane {
+      position: sticky;
+      top: 0;
+      border: 1px solid var(--border-table);
+      border-radius: 8px;
+      background: #2b3137;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      height: 68vh;
+      min-height: 440px;
+    }
+    .pdf-pane-head {
+      background: #1f272f;
+      color: #e2e8f0;
+      padding: 8px 12px;
+      font-size: 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+    .pdf-pane-head span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-weight: 600;
+    }
+    .pdf-pane-head a {
+      color: #7dd3fc;
+      text-decoration: none;
+      white-space: nowrap;
+      font-size: 11.5px;
+      font-weight: 600;
+    }
+    .pdf-pane-head a:hover {
+      text-decoration: underline;
+    }
+    .pdf-frame {
+      width: 100%;
+      flex: 1;
+      border: 0;
+      background: #525659;
+    }
+    .pdf-img-wrap {
+      flex: 1;
+      overflow: auto;
+      display: flex;
+      align-items: flex-start;
+      justify-content: center;
+      padding: 14px;
+      background: #1b2229;
+    }
+    .pdf-img-wrap img {
+      max-width: 100%;
+      height: auto;
+      box-shadow: 0 4px 18px rgba(0, 0, 0, 0.45);
+      background: #fff;
+    }
+    .pdf-empty {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #94a3b8;
+      font-size: 13px;
+      padding: 24px;
+      text-align: center;
+      line-height: 1.5;
+    }
+    .bitem-card {
+      border: 1px solid var(--border-table);
+      border-radius: 8px;
+      background: #fff;
+      padding: 11px 13px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      transition: border-color 0.15s, box-shadow 0.15s;
+      min-width: 0;
+    }
+    .bitem-card.active {
+      border-color: var(--primary);
+      box-shadow: 0 0 0 2px rgba(15, 76, 92, 0.2);
+    }
+    .bitem-card.missing-sede {
+      border-left: 4px solid #D97706;
+    }
+    .bitem-card.sede-ok {
+      border-left: 4px solid #059669;
+    }
+    .bitem-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .bitem-grid-2 {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      gap: 8px;
+    }
+    @media (max-width: 720px) {
+      .bitem-grid-2 {
+        grid-template-columns: 1fr;
+      }
+    }
+    .bitem-field label {
+      display: block;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-muted);
+      margin-bottom: 3px;
+    }
+    .bitem-field select,
+    .bitem-field input {
+      width: 100%;
+      min-width: 0;
+      box-sizing: border-box;
+    }
+    .bitem-drive-bar {
+      font-size: 11px;
+      font-family: var(--font-mono, monospace);
+      color: var(--primary);
+      background: #EBF3F5;
+      border: 1px solid #C4DDE2;
+      padding: 6px 10px;
+      border-radius: 4px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
     /* Panel Lateral Colapsable */
     .side.collapsed {
       display: none !important;
@@ -2366,7 +2517,7 @@
 
 <!-- MODAL: REGISTRAR ACTIVIDAD TÉCNICA -->
 <div id="modal-registro-actividad" class="modal-backdrop hidden" style="display:none;">
-  <div class="modal-window" style="width:680px;max-width:94vw;">
+  <div id="modal-registro-actividad-window" class="modal-window" style="width:680px;max-width:96vw;transition:width 0.15s ease;">
     <div class="modal-head">
       <div style="display:flex;align-items:center;gap:10px;">
         <div id="modal-act-icono" style="font-size:20px;">📋</div>
@@ -2381,7 +2532,9 @@
       <button type="button" class="modal-close-btn" onclick="cerrarModal('modal-registro-actividad')">&times;</button>
     </div>
 
-    <div style="padding:20px;overflow-y:auto;display:flex;flex-direction:column;gap:14px;">
+    <div style="padding:20px;overflow-y:auto;max-height:calc(92vh - 140px);">
+      <div id="modal-act-split-wrap">
+        <div style="display:flex;flex-direction:column;gap:14px;min-width:0;">
       
       <!-- Selector Desplegable de Formulario / Actividad Técnica -->
       <div>
@@ -2438,19 +2591,11 @@
         </div>
 
         <div id="file-selected-info" style="display:none;align-items:center;justify-content:space-between;gap:12px;padding:10px 14px;background:#E3EDEF;border:1.5px solid #C9D6DA;margin-top:8px;border-radius:3px;">
-          <div style="display:flex;align-items:center;gap:12px;min-width:0;flex:1;">
-            <div class="preview-thumb-box" id="thumbBoxIndividual" onclick="abrirVisorDesdeModalIndividual()" title="Hacé clic para ampliar la vista previa">
-              <img id="imgPreviewIndividual" src="" alt="Vista previa" style="display:none;">
-              <span id="iconPreviewIndividual" style="font-size:22px;">📄</span>
-              <span class="preview-page-badge" id="badgePaginasIndividual" style="display:none;">1 pág</span>
-              <div class="preview-zoom-hint">🔍</div>
-            </div>
+          <div style="display:flex;align-items:center;gap:10px;min-width:0;flex:1;">
+            <i class="fa-solid fa-file-pdf" style="color:var(--alert);font-size:20px;flex-shrink:0;"></i>
             <div style="min-width:0;flex:1;">
               <div id="file-name-display" style="font-size:12.5px;font-weight:700;color:var(--text-main);word-break:break-all;">archivo.pdf</div>
               <div id="file-size-display" style="font-size:11px;color:var(--text-muted);margin-top:2px;">0 KB</div>
-              <button type="button" onclick="abrirVisorDesdeModalIndividual()" style="margin-top:4px;background:none;border:none;color:#0F4C5C;font-size:11px;font-weight:700;cursor:pointer;text-decoration:underline;padding:0;display:inline-flex;align-items:center;gap:4px;">
-                🔍 Ver en pantalla grande
-              </button>
             </div>
           </div>
           <button type="button" onclick="quitarArchivoSeleccionado()" style="border:none;background:none;color:var(--alert);cursor:pointer;font-weight:700;font-size:12px;display:flex;align-items:center;gap:4px;flex-shrink:0;">
@@ -2492,6 +2637,9 @@
         </div>
       </div>
 
+        </div>
+        <div class="pdf-pane" id="modal-act-pdf-preview" style="display:none;"></div>
+      </div>
     </div>
 
     <div style="padding:14px 20px;background:#F7F8F6;border-top:1px solid var(--border-table);display:flex;justify-content:flex-end;gap:10px;">
@@ -2533,137 +2681,73 @@
   </div>
 </div>
 
-<!-- MODAL: SUBIDA RÁPIDA POR LOTE CON OCR (LÓGICA CLÁSICA RESTAURADA) -->
+<!-- MODAL: SUBIDA RÁPIDA POR LOTE CON OCR / IA (SPLIT PREVIEW IGUAL A GERENCIADAS) -->
 <div id="modal-subida-rapida-general" class="modal-backdrop hidden" style="display:none;">
-  <div class="modal-window" style="width:940px;max-width:96vw;">
+  <div class="modal-window" style="width:min(1340px,97vw);max-width:97vw;max-height:92vh;">
     <div class="modal-head">
       <div style="display:flex;align-items:center;gap:10px;">
         <i class="fa-solid fa-cloud-arrow-up" style="font-size:22px;color:var(--alert);"></i>
         <div>
-          <h3 style="margin:0;">Carga Libre por Establecimiento (Lote con OCR / IA)</h3>
-          <div style="font-size:12px;color:var(--rail-muted);margin-top:2px;">Si el archivo identifica una sede (ej. #41), impactará automáticamente en esa sede; si no, usa la sede por defecto.</div>
+          <h3 style="margin:0;">Subida Masiva de Documentos (OCR / IA)</h3>
+          <div style="font-size:12px;color:var(--rail-muted);margin-top:2px;">Detecta Organismo, Establecimiento, tipo de documento y fecha por archivo · Con previsualización del PDF al lado</div>
         </div>
       </div>
       <button type="button" class="modal-close-btn" onclick="cerrarModal('modal-subida-rapida-general')">&times;</button>
     </div>
 
-    <div style="padding:20px;overflow-y:auto;display:flex;flex-direction:column;gap:16px;max-height:calc(85vh - 130px);">
-      
-      <!-- 1. Selector de Sede con Filtros Directos (N° Exclusivo, Organismo y Buscador) -->
-      <div style="background:#F7F8F6;border:1px solid var(--border-table);padding:14px;border-radius:2px;">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
-          <strong style="font-size:12px;text-transform:uppercase;color:var(--text-main);display:flex;align-items:center;gap:6px;">
-            <i class="fa-solid fa-building" style="color:var(--primary);"></i> 1. Seleccionar Establecimiento Destino *
-          </strong>
-          <div style="display:flex;align-items:center;gap:8px;">
-            <span id="fast-estab-count-badge" class="chip on" style="font-size:11px;padding:2px 8px;">452 sedes</span>
-            <button type="button" class="chip" onclick="limpiarFiltrosSedeFast()" style="font-size:11px;padding:2px 8px;cursor:pointer;font-weight:600;" title="Limpiar filtros para ver todas las sedes">
-              <i class="fa-solid fa-rotate-left" style="margin-right:3px;"></i> Limpiar filtros
+    <div style="padding:16px 18px;overflow-y:auto;display:flex;flex-direction:column;gap:12px;max-height:calc(92vh - 130px);">
+      <!-- Motor de detección -->
+      <div id="fast-motor-badge" style="font-size:12px;padding:8px 12px;background:#E6F1F4;border:1px solid #B7D5DD;border-radius:6px;color:#0F4C5C;">
+        <i class="fa-solid fa-wand-magic-sparkles" style="margin-right:5px;"></i>
+        <strong>Motor de detección:</strong> Gemini IA + lectura de PDF local (cada archivo detecta su propio Organismo y Establecimiento).
+      </div>
+
+      <!-- Layout dividido: Cola a la izquierda + Visor PDF/Imagen al lado -->
+      <div class="split-preview">
+        <!-- Columna Izquierda: Dropzone + Lista de documentos -->
+        <div style="min-width:0;display:flex;flex-direction:column;gap:12px;">
+          <div id="fast-dropzone" onclick="document.getElementById('fast-file-input').click()" style="border:2px dashed #8A949C;padding:18px 16px;text-align:center;cursor:pointer;background:#FAFAF8;border-radius:8px;transition:all 0.2s;">
+            <input type="file" id="fast-file-input" style="display:none;" accept=".pdf,image/*" multiple onchange="manejarArchivosSubidaRapida(this.files)">
+            <i class="fa-solid fa-cloud-arrow-up" style="font-size:24px;color:var(--primary);margin-bottom:4px;"></i>
+            <div style="font-size:14px;font-weight:700;color:var(--primary);">Arrastrá varios PDFs o imágenes acá o hacé clic para seleccionar</div>
+            <div style="font-size:11.5px;color:var(--text-muted);margin-top:3px;">Hacé clic en "👁 Ver" en cualquier archivo para previsualizarlo al lado.</div>
+          </div>
+
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <strong style="font-size:12px;text-transform:uppercase;color:var(--text-main);">Documentos a subir (<span id="fast-batch-count" style="color:var(--primary);font-weight:700;">0</span>)</strong>
+            <button type="button" onclick="limpiarLoteSubidaRapida()" style="font-size:12px;color:var(--alert);border:none;background:none;cursor:pointer;font-weight:600;display:flex;align-items:center;gap:4px;">
+              <i class="fa-solid fa-trash-can"></i> Limpiar lista
             </button>
           </div>
-        </div>
-        
-        <!-- Fila de Filtros Clave: N° Estab Exclusivo y Organismo -->
-        <div style="display:grid;grid-template-columns:140px 1fr;gap:12px;margin-bottom:10px;">
-          <div>
-            <label style="font-size:11px;font-weight:700;color:var(--primary);display:block;margin-bottom:3px;">
-              <i class="fa-solid fa-hashtag"></i> N° Estab. <span style="color:var(--alert);font-size:10px;">(Exclusivo)</span>
-            </label>
-            <input type="text" id="fast-filtro-nro" placeholder="Ej: 58" class="input-clean" style="width:100%;font-weight:700;color:var(--primary);background:#fff;border-color:var(--primary);" oninput="filtrarSelectEstablecimientosFast()" onkeydown="manejarEnterFiltroNroFast(event)" title="Ingresá el N° exacto de establecimiento para seleccionarlo directamente">
+
+          <!-- Contenedor dinamico de la lista de items (sin max-height que recorte) -->
+          <div id="fast-batch-list" style="display:flex;flex-direction:column;gap:10px;">
+            <!-- Se rellena dinamicamente con renderFastBatchList() -->
           </div>
 
-          <div>
-            <label style="font-size:11px;font-weight:700;color:var(--primary);display:block;margin-bottom:3px;">
-              <i class="fa-solid fa-sitemap"></i> Organismo
-            </label>
-            <select id="fast-filtro-organismo" class="input-clean" style="width:100%;font-weight:600;background:#fff;" onchange="filtrarSelectEstablecimientosFast()">
-              <option value="">Todos los Organismos</option>
-            </select>
-          </div>
-        </div>
-
-        <!-- Dropdown de Sedes Coincidentes -->
-        <div style="margin-bottom:8px;">
-          <label style="font-size:11px;font-weight:600;color:var(--text-muted);display:block;margin-bottom:3px;">
-            Establecimiento de destino:
-          </label>
-          <select id="fast-select-estab" class="input-clean" style="width:100%;font-weight:600;background:#fff;" onchange="cambiarSedeEnSubidaRapida(this.value)">
-            <!-- Opciones cargadas dinamicamente -->
-          </select>
-        </div>
-
-        <!-- Banner de Confirmación Destino -->
-        <div id="fast-estab-info-strip" style="margin-top:8px;padding:10px 12px;background:#fff;border:1.5px solid var(--primary);border-radius:3px;display:flex;flex-direction:column;gap:5px;">
-          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;">
-            <div style="display:flex;align-items:center;gap:6px;">
-              <span style="font-size:10px;text-transform:uppercase;background:var(--primary);color:#fff;font-weight:700;padding:2px 7px;border-radius:2px;">
-                <i class="fa-solid fa-circle-check"></i> Sede Destino Activa
+          <!-- Barra de Progreso de Subida de Bloque -->
+          <div id="fast-upload-progress-box" class="hidden" style="display:none;background:var(--primary-light);border:1.5px solid #0F4C5C;border-radius:4px;padding:14px;box-shadow:0 4px 12px rgba(15,76,92,0.12);">
+            <div style="display:flex;justify-content:space-between;align-items:center;font-size:12.5px;font-weight:700;color:var(--primary);margin-bottom:8px;">
+              <span id="fast-upload-progress-label">
+                <i class="fa-solid fa-spinner fa-spin" style="margin-right:6px;"></i> Subiendo bloque a Google Drive...
               </span>
-              <span id="fast-info-nombre" style="font-weight:700;color:var(--primary);font-size:13px;">Seleccioná un establecimiento</span>
+              <span id="fast-upload-progress-pct" style="font-weight:800;font-size:13px;">0%</span>
             </div>
-            <div style="display:flex;gap:12px;color:var(--text-muted);font-size:11px;">
-              <span id="fast-info-cuit">CUIT: -</span>
-              <span>•</span>
-              <span id="fast-info-loc">Localidad: -</span>
+            <div style="width:100%;height:10px;background:#CBD5E1;border-radius:9999px;overflow:hidden;margin-bottom:7px;position:relative;">
+              <div id="fast-upload-progress-bar" style="height:100%;width:0%;background:var(--primary);border-radius:9999px;transition:width 0.3s ease;"></div>
+            </div>
+            <div id="fast-upload-progress-sublabel" style="font-size:11.5px;color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:flex;align-items:center;gap:6px;">
+              <i class="fa-solid fa-cloud-arrow-up text-primary"></i> Preparando transmisión...
             </div>
           </div>
+        </div>
 
-          <!-- Alerta preventiva si es el mismo de la última subida -->
-          <div id="fast-mismo-estab-alerta" style="display:none;font-size:11.5px;color:#854D0E;background:#FEF9C3;border:1px solid #FDE047;padding:6px 10px;border-radius:2px;margin-top:2px;">
-            <i class="fa-solid fa-triangle-exclamation" style="margin-right:5px;color:#CA8A04;"></i>
-            <strong>Aviso de control:</strong> Esta sede es la misma donde subiste en la carga anterior. Si vas a cargar en otra sede, ingresá su <strong>N° Estab</strong> o el selector arriba antes de subir.
-          </div>
+        <!-- Columna Derecha: Previsualización nativa de PDF / imagen -->
+        <div class="pdf-pane" id="fast-pdf-preview">
+          <div class="pdf-pane-head"><span>Previsualización de documento</span></div>
+          <div class="pdf-empty">Seleccioná o arrastrá un PDF o imagen para previsualizarlo acá al lado de los datos detectados.</div>
         </div>
       </div>
-
-      <!-- 2. Zona de Carga / Arrastre Multiple -->
-      <div>
-        <label style="font-size:12px;font-weight:600;display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-          <span>2. Subir Archivos (Arrastra o selecciona uno o varios) *</span>
-          <span style="font-size:11px;font-weight:normal;color:var(--text-muted);">OCR activo para lectura automatica de tipo y fecha</span>
-        </label>
-        <div id="fast-dropzone" onclick="document.getElementById('fast-file-input').click()" style="border:1.5px dashed var(--border-control);padding:22px;text-align:center;cursor:pointer;background:#FAFAFA;border-radius:2px;transition:all 0.2s;">
-          <input type="file" id="fast-file-input" style="display:none;" accept=".pdf,image/*" multiple onchange="manejarArchivosSubidaRapida(this.files)">
-          <i class="fa-solid fa-cloud-arrow-up" style="font-size:28px;color:var(--primary);margin-bottom:6px;"></i>
-          <div style="font-size:13px;font-weight:600;color:var(--text-main);">Hacé clic aquí o arrastrá tus archivos</div>
-          <div style="font-size:11px;color:var(--text-muted);margin-top:3px;">Podés elegir múltiples archivos juntos o sumarlos sucesivamente (PDFs, escaneos o imágenes).</div>
-        </div>
-      </div>
-
-      <!-- 3. Bloque de Documentos a Subir -->
-      <div style="border-top:1px solid var(--border-table);padding-top:12px;">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-          <div>
-            <strong style="font-size:12px;text-transform:uppercase;color:var(--text-main);">3. Bloque de Documentos a Subir (<span id="fast-batch-count" style="color:var(--primary);font-weight:700;">0</span>)</strong>
-            <span style="font-size:11px;color:var(--text-muted);margin-left:6px;">Revisá o editá el tipo y fecha antes de guardar</span>
-          </div>
-          <button type="button" onclick="limpiarLoteSubidaRapida()" style="font-size:12px;color:var(--alert);border:none;background:none;cursor:pointer;font-weight:600;display:flex;align-items:center;gap:4px;">
-            <i class="fa-solid fa-trash-can"></i> Limpiar lista
-          </button>
-        </div>
-
-        <!-- Contenedor dinamico de la lista de items -->
-        <div id="fast-batch-list" style="display:flex;flex-direction:column;gap:10px;max-height:36vh;overflow-y:auto;padding-right:4px;">
-          <!-- Se rellena dinamicamente con renderFastBatchList() -->
-        </div>
-      </div>
-
-      <!-- Barra de Progreso de Subida de Bloque -->
-      <div id="fast-upload-progress-box" class="hidden" style="display:none;background:var(--primary-light);border:1.5px solid #0F4C5C;border-radius:4px;padding:14px;box-shadow:0 4px 12px rgba(15,76,92,0.12);">
-        <div style="display:flex;justify-content:space-between;align-items:center;font-size:12.5px;font-weight:700;color:var(--primary);margin-bottom:8px;">
-          <span id="fast-upload-progress-label">
-            <i class="fa-solid fa-spinner fa-spin" style="margin-right:6px;"></i> Subiendo bloque a Google Drive...
-          </span>
-          <span id="fast-upload-progress-pct" style="font-weight:800;font-size:13px;">0%</span>
-        </div>
-        <div style="width:100%;height:10px;background:#CBD5E1;border-radius:9999px;overflow:hidden;margin-bottom:7px;position:relative;">
-          <div id="fast-upload-progress-bar" style="height:100%;width:0%;background:var(--primary);border-radius:9999px;transition:width 0.3s ease;"></div>
-        </div>
-        <div id="fast-upload-progress-sublabel" style="font-size:11.5px;color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:flex;align-items:center;gap:6px;">
-          <i class="fa-solid fa-cloud-arrow-up text-primary"></i> Preparando transmisión...
-        </div>
-      </div>
-
     </div>
 
     <!-- Footer Modal -->
@@ -3217,7 +3301,7 @@ Selección del calzado según actividad (construcción, talleres, industria alim
 <!-- ==================== SCRIPTS BASE Y LÓGICA DE APLICACIÓN ==================== -->
 <script src="datos_precargados_v2.js"></script>
 <script src="reporte_assets.js"></script>
-<script src="portal_app_v2.js?v=20261223_consolidado_visor"></script>
+<script src="portal_app_v2.js?v=20261223_split_preview_sede_ia"></script>
 
 <script>
   // Control responsivo de menú móvil
@@ -3305,6 +3389,9 @@ Selección del calzado según actividad (construcción, talleres, industria alim
     if (m) {
       m.style.display = 'none';
       m.classList.add('hidden');
+    }
+    if (modalId === 'modal-registro-actividad' && typeof window.limpiarPreviewIndividualLegajo === 'function') {
+      window.limpiarPreviewIndividualLegajo();
     }
   }
 </script>

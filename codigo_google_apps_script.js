@@ -3170,7 +3170,12 @@ function analizarDocumentoLegajoGeminiLocal_(p) {
     "Analizá este documento de Higiene y Seguridad Laboral (Argentina, ART IAPSER / Legajo Digital HyS).",
     infoExtra.length ? infoExtra.join(" | ") : "",
     "Devolvé SOLO un JSON válido con las claves exactas:",
-    '{"tipoActividad":"","actividadesIncluidas":[],"fecha":"","confianza":"alta","motivo":""}',
+    '{"tipoActividad":"","actividadesIncluidas":[],"cuit":"","organismo":"","nroEstab":"","fecha":"","confianza":"alta","motivo":""}',
+    "",
+    'REGLAS DE IDENTIFICACIÓN DEL ESTABLECIMIENTO:',
+    '- "cuit": 11 dígitos sin guiones (ej: "30671198081"), o "" si no figura.',
+    '- "organismo": razón social u organismo empleador que figura en el documento (ej: "JEFATURA DE POLICIA DE LA PROVINCIA DE ENTRE RIOS"), o "" si no figura.',
+    '- "nroEstab": número entero de establecimiento / sede / EST (ej: si dice "EST 41" o "Establecimiento 41", devolvé "41"), o "" si no figura.',
     "",
     'REGLA PARA DOCUMENTOS CONSOLIDADOS (MULTI-DOCUMENTO):',
     '- Si el PDF reúne varios informes/estudios juntos (por ejemplo, tiene un ÍNDICE con Informe Técnico de HyS + Análisis de Agua + Estudio de Carga de Fuego), incluí TODOS los códigos detectados en "actividadesIncluidas" (array) y poné "informe_tecnico" como "tipoActividad" principal.',
@@ -3258,6 +3263,17 @@ function analizarDocumentoLegajoGeminiLocal_(p) {
   if (tipoActividad && actividadesIncluidas.indexOf(tipoActividad) === -1) {
     actividadesIncluidas.unshift(tipoActividad);
   }
+  var cuit = String(data.cuit || "").replace(/\D/g, "");
+  if (cuit.length !== 11) cuit = "";
+  var organismo = String(data.organismo || "").trim().slice(0, 180);
+  var nroEstabRaw = String(data.nroEstab === undefined || data.nroEstab === null ? "" : data.nroEstab).replace(/\D/g, "");
+  var nroEstab = "";
+  if (nroEstabRaw) {
+    var nroInt = parseInt(nroEstabRaw, 10);
+    if (!isNaN(nroInt) && nroInt > 0 && !(nroInt >= 2020 && nroInt <= 2035)) {
+      nroEstab = String(nroInt);
+    }
+  }
   var fecha = "";
   if (/^\d{4}-\d{2}-\d{2}$/.test(String(data.fecha || ""))) {
     var yr = parseInt(String(data.fecha).slice(0, 4), 10);
@@ -3270,6 +3286,6 @@ function analizarDocumentoLegajoGeminiLocal_(p) {
     ok: true,
     source: "gemini",
     model: model,
-    data: { tipoActividad: tipoActividad, actividadesIncluidas: actividadesIncluidas, fecha: fecha, confianza: confianza, motivo: motivo }
+    data: { tipoActividad: tipoActividad, actividadesIncluidas: actividadesIncluidas, cuit: cuit, organismo: organismo, nroEstab: nroEstab, fecha: fecha, confianza: confianza, motivo: motivo }
   };
 }

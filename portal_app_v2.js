@@ -48,6 +48,9 @@ async function analizarDocumentoConGemini(fileBase64, mimeType, nombreArchivo, n
         model: j.model || 'gemini-3.5-flash-lite',
         tipoActividad: j.data.tipoActividad || '',
         actividadesIncluidas: Array.isArray(j.data.actividadesIncluidas) ? j.data.actividadesIncluidas : [],
+        cuit: j.data.cuit ? String(j.data.cuit).replace(/\D/g, '') : '',
+        organismo: j.data.organismo ? String(j.data.organismo).trim() : '',
+        nroEstab: (j.data.nroEstab !== undefined && j.data.nroEstab !== null && String(j.data.nroEstab).trim() !== '') ? String(j.data.nroEstab).trim() : '',
         fecha: j.data.fecha || '',
         confianza: j.data.confianza || 'media',
         motivo: j.data.motivo || ''
@@ -4448,35 +4451,19 @@ function procesarArchivoSeleccionado(file) {
   };
   window._archivoIndividualFile = file;
   window._archivoIndividualPreviewUrl = null;
+  if (window._archivoIndividualBlobUrl) {
+    try { URL.revokeObjectURL(window._archivoIndividualBlobUrl); } catch (e) {}
+    window._archivoIndividualBlobUrl = null;
+  }
+  const blobUrlInd = URL.createObjectURL(file);
+  window._archivoIndividualBlobUrl = blobUrlInd;
+  const esImgInd = Boolean((file.type && file.type.startsWith('image/')) || ['jpg', 'jpeg', 'png', 'webp', 'gif'].includes(ext));
 
   window._fechaFijadaPorNombre = null;
   window._tipoFijadoPorNombre = null;
 
   mostrarArchivoSeleccionadoUI(file);
-  generarPreviewArchivoLegajo(file).then(prev => {
-    if (!prev || window._archivoIndividualFile !== file) return;
-    if (archivoSeleccionadoMeta) {
-      archivoSeleccionadoMeta.previewUrl = prev.previewUrl;
-      archivoSeleccionadoMeta.numPages = prev.numPages;
-    }
-    window._archivoIndividualPreviewUrl = prev.previewUrl;
-    const imgPrev = document.getElementById('imgPreviewIndividual');
-    const iconPrev = document.getElementById('iconPreviewIndividual');
-    const badgePag = document.getElementById('badgePaginasIndividual');
-    if (prev.previewUrl && imgPrev) {
-      imgPrev.src = prev.previewUrl;
-      imgPrev.style.display = 'block';
-      if (iconPrev) iconPrev.style.display = 'none';
-    } else if (iconPrev) {
-      iconPrev.style.display = 'inline';
-      iconPrev.textContent = prev.isPdf ? '📄' : '🖼️';
-      if (imgPrev) imgPrev.style.display = 'none';
-    }
-    if (badgePag) {
-      badgePag.textContent = prev.isPdf ? (prev.numPages === 1 ? '1 pág' : `${prev.numPages} págs`) : 'IMG';
-      badgePag.style.display = 'block';
-    }
-  }).catch(() => {});
+  mostrarPreviewIndividualLegajo(blobUrlInd, file.name, esImgInd);
 
   // 1. ANÁLISIS DE ALTA PRIORIDAD: METADATOS DEL NOMBRE DE ARCHIVO
   const metaNombre = extraerMetadataDeNombreArchivo(file.name);
@@ -4615,14 +4602,7 @@ function mostrarArchivoSeleccionadoUI(file) {
 function quitarArchivoSeleccionado() {
   archivoSeleccionadoBase64 = null;
   archivoSeleccionadoMeta = null;
-  window._archivoIndividualFile = null;
-  window._archivoIndividualPreviewUrl = null;
-  const imgPrev = document.getElementById('imgPreviewIndividual');
-  const iconPrev = document.getElementById('iconPreviewIndividual');
-  const badgePag = document.getElementById('badgePaginasIndividual');
-  if (imgPrev) { imgPrev.src = ''; imgPrev.style.display = 'none'; }
-  if (iconPrev) { iconPrev.style.display = 'inline'; iconPrev.textContent = '📄'; }
-  if (badgePag) { badgePag.style.display = 'none'; }
+  limpiarPreviewIndividualLegajo();
   resetUploaderUI();
   actualizarPreviewNombreArchivo();
 }
@@ -4632,6 +4612,7 @@ function cerrarModal(modalId) {
   if (m) m.classList.add('hidden');
   if (modalId === 'modal-registro-actividad') {
     resetUploaderUI();
+    limpiarPreviewIndividualLegajo();
     archivoSeleccionadoBase64 = null;
     archivoSeleccionadoMeta = null;
   }
@@ -5873,72 +5854,119 @@ window.determinarTipoDocumentoTexto = determinarTipoDocumentoTexto;
 let fastBatchItems = [];
 let fastEstIdActual = null;
 let fastIsUploading = false;
+let fastPreviewUid = '';
+let fastRenderedPreviewUid = '';
+
+function renderPaneDocumento(container, blobUrl, titulo, isImage) {
+  if (!container) return;
+  if (!blobUrl) {
+    container.innerHTML = `<div class="pdf-pane-head"><span>Previsualización de documento</span></div><div class="pdf-empty">Seleccioná o arrastrá un PDF o imagen para previsualizarlo acá al lado de los datos detectados.</div>`;
+    return;
+  }
+  const icono = isImage ? '🖼️' : '📄';
+  if (isImage) {
+    container.innerHTML = `<div class="pdf-pane-head"><span title="${escapeHtml(titulo || 'Imagen')}">${icono} ${escapeHtml(titulo || 'Imagen')}</span><a href="${escapeHtml(blobUrl)}" target="_blank" rel="noopener">Abrir aparte ↗</a></div><div class="pdf-img-wrap"><img src="${escapeHtml(blobUrl)}" alt="${escapeHtml(titulo || 'Vista previa')}"></div>`;
+  } else {
+    const iframeSrc = `${blobUrl}#view=FitH`;
+    container.innerHTML = `<div class="pdf-pane-head"><span title="${escapeHtml(titulo || 'Documento PDF')}">${icono} ${escapeHtml(titulo || 'Documento PDF')}</span><a href="${escapeHtml(blobUrl)}" target="_blank" rel="noopener">Abrir aparte ↗</a></div><iframe class="pdf-frame" src="${escapeHtml(iframeSrc)}"></iframe>`;
+  }
+}
+window.renderPaneDocumento = renderPaneDocumento;
+
+function mostrarPreviewIndividualLegajo(blobUrl, titulo, isImage) {
+  const pane = document.getElementById('modal-act-pdf-preview');
+  const wrap = document.getElementById('modal-act-split-wrap');
+  const win = document.getElementById('modal-registro-actividad-window');
+  if (!pane) return;
+  if (blobUrl) {
+    pane.style.display = 'flex';
+    if (wrap) wrap.classList.add('split-preview');
+    if (win) win.style.width = 'min(1260px, 96vw)';
+    renderPaneDocumento(pane, blobUrl, titulo, isImage);
+  } else {
+    pane.style.display = 'none';
+    pane.innerHTML = '';
+    if (wrap) wrap.classList.remove('split-preview');
+    if (win) win.style.width = '680px';
+  }
+}
+window.mostrarPreviewIndividualLegajo = mostrarPreviewIndividualLegajo;
+
+function limpiarPreviewIndividualLegajo() {
+  window._archivoIndividualFile = null;
+  window._archivoIndividualPreviewUrl = null;
+  if (window._archivoIndividualBlobUrl) {
+    try { URL.revokeObjectURL(window._archivoIndividualBlobUrl); } catch (e) {}
+    window._archivoIndividualBlobUrl = null;
+  }
+  mostrarPreviewIndividualLegajo('', '', false);
+}
+window.limpiarPreviewIndividualLegajo = limpiarPreviewIndividualLegajo;
+
+function renderPreviewMasivaLegajo(force) {
+  const pane = document.getElementById('fast-pdf-preview');
+  if (!pane) return;
+  const it = fastBatchItems.find(x => x.id === fastPreviewUid && x.blobUrl);
+  const key = it ? it.id : '';
+  if (!force && key === fastRenderedPreviewUid) return;
+  fastRenderedPreviewUid = key;
+  if (it) {
+    const esImg = Boolean((it.type && it.type.startsWith('image/')) || ['jpg', 'jpeg', 'png', 'webp', 'gif'].includes((it.ext || '').toLowerCase()));
+    renderPaneDocumento(pane, it.blobUrl, it.originalName, esImg);
+  } else {
+    renderPaneDocumento(pane, '', '', false);
+  }
+}
+window.renderPreviewMasivaLegajo = renderPreviewMasivaLegajo;
+
+function verDocLote(itemId) {
+  fastPreviewUid = itemId;
+  renderPreviewMasivaLegajo(true);
+  document.querySelectorAll('#fast-batch-list .bitem-card').forEach(el => {
+    el.classList.toggle('active', el.dataset.uid === itemId);
+  });
+}
+window.verDocLote = verDocLote;
 
 function renderFiltrosOrganismosFast() {
-  const selOrg = document.getElementById('fast-filtro-organismo');
-  if (!selOrg) return;
-
-  const orgs = new Set();
-  Object.values(AppState.establecimientos).forEach(e => {
-    if (e.organismo) orgs.add(e.organismo);
-  });
-
-  const sortedOrgs = Array.from(orgs).sort();
-  selOrg.innerHTML = '<option value="">Todos los Organismos (' + sortedOrgs.length + ')</option>';
-  sortedOrgs.forEach(org => {
-    const opt = document.createElement('option');
-    opt.value = org;
-    opt.textContent = org;
-    selOrg.appendChild(opt);
-  });
+  // Sin selector global de establecimiento en subida masiva: cada documento resuelve su propio organismo y sede.
 }
 window.renderFiltrosOrganismosFast = renderFiltrosOrganismosFast;
 
-function abrirModalSubidaRapida(estId) {
+function abrirModalSubidaRapida() {
   const modal = document.getElementById('modal-subida-rapida-general');
   if (!modal) return;
 
-  // Determinar sede destino inicial
-  let targetId = estId || (AppState.establecimientoSeleccionado ? AppState.establecimientoSeleccionado.id : null);
-  if (!targetId || !AppState.establecimientos[targetId]) {
-    targetId = Object.keys(AppState.establecimientos)[0];
-  }
-  fastEstIdActual = targetId;
-
-  // Poblar dropdown de organismos en el modal (solo los organismos)
-  renderFiltrosOrganismosFast();
-
-  const est = AppState.establecimientos[fastEstIdActual];
-
-  // Sincronizar filtros: N° Estab y Organismo
-  const inputNro = document.getElementById('fast-filtro-nro');
-  if (inputNro) inputNro.value = (est && est.nroEstab) ? est.nroEstab : '';
-
-  const selOrg = document.getElementById('fast-filtro-organismo');
-  if (selOrg) selOrg.value = (est && est.organismo) ? est.organismo : '';
-
-  // Poblar y sincronizar select de sedes
-  filtrarSelectEstablecimientosFast();
+  fastEstIdActual = null;
 
   // Resetear input de archivo
   const fileInput = document.getElementById('fast-file-input');
   if (fileInput) fileInput.value = '';
 
-  // Preventor responsable por defecto
-  const inputPrev = document.getElementById('fast-preventor-batch');
-  if (inputPrev) inputPrev.value = localStorage.getItem('hys_ultimo_preventor') || '';
-
-  const inputObs = document.getElementById('fast-obs-batch');
-  if (inputObs) inputObs.value = '';
-
   const progBox = document.getElementById('fast-upload-progress-box');
-  if (progBox) progBox.classList.add('hidden');
+  if (progBox) {
+    progBox.classList.add('hidden');
+    progBox.style.display = 'none';
+  }
+
+  // Actualizar badge del motor
+  const badge = document.getElementById('fast-motor-badge');
+  if (badge) {
+    if (_geminiLegajoDisponible === true) {
+      badge.innerHTML = '✨ <strong>Motor activo: Gemini IA</strong> + lectura de PDF local (cada archivo detecta su propio Organismo y Establecimiento).';
+    } else if (_geminiLegajoDisponible === false) {
+      badge.innerHTML = '<i class="fa-solid fa-file-lines" style="margin-right:5px;"></i><strong>Motor activo: PDF.js + OCR local</strong> (cada archivo detecta su propio Organismo y Establecimiento).';
+    } else {
+      badge.innerHTML = '<i class="fa-solid fa-wand-magic-sparkles" style="margin-right:5px;"></i><strong>Motor de detección:</strong> Gemini IA + lectura de PDF local (cada archivo detecta su propio Organismo y Establecimiento).';
+    }
+  }
 
   // Configurar zona drag & drop
   configurarDragAndDropFast();
 
-  // Renderizar la lista de documentos en lote
+  // Renderizar la lista de documentos en lote y panel de previsualización
   renderFastBatchList();
+  renderPreviewMasivaLegajo(true);
 
   modal.classList.remove('hidden');
   modal.style.display = 'flex';
@@ -6136,9 +6164,10 @@ async function manejarArchivosSubidaRapida(files) {
 
   for (let i = 0; i < fileArray.length; i++) {
     const file = fileArray[i];
-    const ext = file.name ? file.name.substring(file.name.lastIndexOf('.') + 1).toLowerCase() : 'pdf';
-    
-    // Extracción de metadatos exhaustivos por nombre de archivo
+    const ext = (file.name && file.name.includes('.')) ? file.name.substring(file.name.lastIndexOf('.') + 1).toLowerCase() : 'pdf';
+    const blobUrl = URL.createObjectURL(file);
+
+    // Extracción preliminar de metadatos solo desde el nombre de archivo (sin usar ninguna sede pre-seleccionada)
     const metaNombre = extraerMetadataDeNombreArchivo(file.name);
     const hoyIso = new Date().toISOString().slice(0, 10);
     const fechaIso = (metaNombre && metaNombre.fechaIso) ? metaNombre.fechaIso : hoyIso;
@@ -6147,16 +6176,14 @@ async function manejarArchivosSubidaRapida(files) {
     // Tipo preliminar por nombre
     const tipoPreliminar = (metaNombre && metaNombre.tipoActividad) ? metaNombre.tipoActividad : detectarTipoActividadDeTexto('', file.name);
 
-    // Detección de sede por nombre de archivo
-    let matchEst = null;
-    if (metaNombre && metaNombre.nroEstab) {
-      const estRef = AppState.establecimientos[fastEstIdActual] || AppState.establecimientoSeleccionado;
-      matchEst = buscarEstablecimientoPorNro(metaNombre.nroEstab, estRef ? estRef.organismo : null);
-    }
+    // Detección preliminar de Organismo + Sede SOLO desde el nombre del archivo (si no coincide, queda vacío)
+    const detPrelim = detectarOrganismoYSedeDeDocumento('', file.name, null);
+    const matchEst = detPrelim.estMatch || null;
 
     const item = {
       id: 'batch_' + Date.now() + '_' + Math.random().toString(36).substring(2, 8),
       file: file,
+      blobUrl: blobUrl,
       originalName: file.name,
       size: file.size,
       ext: ext,
@@ -6174,10 +6201,13 @@ async function manejarArchivosSubidaRapida(files) {
       actDetectadaPorNombre: Boolean(metaNombre && metaNombre.tipoActividad),
       actividadesExtra: [],
       mostrarExtras: false,
-      nroEstabDetectado: (metaNombre && metaNombre.nroEstab) ? metaNombre.nroEstab : null,
+      cuitDetectado: detPrelim.cuitDetectado || '',
+      organismo: matchEst ? matchEst.organismo : (detPrelim.organismoDetectado || ''),
+      nroEstabDetectado: detPrelim.nroEstabDetectado || null,
       estIdDetectado: matchEst ? matchEst.id : null,
-      estId: matchEst ? matchEst.id : null,
+      estId: matchEst ? matchEst.id : '',
       sedeDetectadaAuto: Boolean(matchEst),
+      sedeManual: false,
       estNombreDetectado: matchEst ? `${matchEst.nombreEstablecimiento} (${matchEst.organismo})` : null,
       detalle: '',
       preventor: '',
@@ -6188,16 +6218,18 @@ async function manejarArchivosSubidaRapida(files) {
 
     fastBatchItems.push(item);
     nuevosItems.push(item);
+    if (!fastPreviewUid) fastPreviewUid = item.id;
   }
 
-  // Renderizar la cola inmediatamente
+  // Renderizar la cola y el visor al lado inmediatamente
   renderFastBatchList();
+  renderPreviewMasivaLegajo(true);
 
   // Resetear el input file para permitir seleccionar los mismos archivos o más
   const fileInput = document.getElementById('fast-file-input');
   if (fileInput) fileInput.value = '';
 
-  // Iniciar procesamiento OCR en segundo plano para cada archivo añadido
+  // Iniciar procesamiento OCR/IA en segundo plano para cada archivo añadido
   for (let j = 0; j < nuevosItems.length; j++) {
     procesarOcrItemLote(nuevosItems[j]);
   }
@@ -6219,11 +6251,12 @@ async function procesarOcrItemLote(item) {
       let tipoGemini = null;
       let numPages = 0;
       let pdfDocCached = null;
+      let gem = null;
 
       try {
         const isPdf = (item.type === 'application/pdf') || (item.ext === 'pdf') || (item.originalName && item.originalName.toLowerCase().endsWith('.pdf'));
 
-        // 0. Contar páginas y generar miniatura si es PDF (o usar DataURL si es imagen)
+        // 0. Contar páginas y SIEMPRE extraer texto de páginas 1–3 del PDF (clave para detectar CUIT, Organismo y N° Estab)
         if (isPdf && typeof item.file.arrayBuffer === 'function' && window.pdfjsLib) {
           try {
             const arrayBuffer = await item.file.arrayBuffer();
@@ -6231,23 +6264,20 @@ async function procesarOcrItemLote(item) {
             pdfDocCached = await pdfjsLib.getDocument({ data: typedArray }).promise;
             numPages = pdfDocCached.numPages || 0;
             item.numPages = numPages;
-            const prev = await generarPreviewArchivoLegajo(item.file, pdfDocCached);
-            if (prev && prev.previewUrl) {
-              item.previewUrl = prev.previewUrl;
-              actualizarThumbItemLote(item);
+            const maxPagsTexto = Math.min(pdfDocCached.numPages, 3);
+            for (let p = 1; p <= maxPagsTexto; p++) {
+              const page = await pdfDocCached.getPage(p);
+              const textContent = await page.getTextContent();
+              extractedText += textContent.items.map(it => it.str).join(' ') + ' ';
             }
           } catch (errCount) {
-            console.warn('Aviso conteo páginas lote:', errCount);
+            console.warn('Aviso lectura texto páginas lote:', errCount);
           }
-        } else if (!isPdf) {
-          item.previewUrl = result;
-          item.numPages = 1;
-          actualizarThumbItemLote(item);
         }
 
         // 1. PRIORIDAD: Análisis con Gemini IA (misma API que IAPSER Gerenciadas)
         const mime = item.type || (isPdf ? 'application/pdf' : 'image/jpeg');
-        const gem = await analizarDocumentoConGemini(item.base64, mime, item.originalName, numPages);
+        gem = await analizarDocumentoConGemini(item.base64, mime, item.originalName, numPages);
         if (gem) {
           item.ocrSource = 'gemini';
           item.ocrMotivo = gem.motivo || '';
@@ -6260,19 +6290,9 @@ async function procesarOcrItemLote(item) {
           }
         }
 
-        // 2. RESPALDO LOCAL (PDF.js + Tesseract) solo si Gemini no devolvió tipo o fecha
-        if (!tipoGemini || !fechaEncontrada) {
-          if (isPdf && (pdfDocCached || (typeof item.file.arrayBuffer === 'function' && window.pdfjsLib))) {
-            const pdf = pdfDocCached || await pdfjsLib.getDocument({ data: new Uint8Array(await item.file.arrayBuffer()) }).promise;
-            numPages = pdf.numPages || numPages;
-            const maxPags = Math.min(pdf.numPages, 3);
-
-            for (let p = 1; p <= maxPags; p++) {
-              const page = await pdf.getPage(p);
-              const textContent = await page.getTextContent();
-              extractedText += textContent.items.map(it => it.str).join(' ') + ' ';
-            }
-
+        // 2. RESPALDO LOCAL (PDF.js + Tesseract) solo si falta tipo, fecha o texto digital
+        if (!tipoGemini || !fechaEncontrada || extractedText.trim().length < 20) {
+          if (isPdf && pdfDocCached) {
             if (!fechaEncontrada && extractedText.trim().length > 30) {
               fechaEncontrada = buscarFechasEnTexto(extractedText);
               if (fechaEncontrada) origenFecha = 'interior del PDF';
@@ -6280,7 +6300,7 @@ async function procesarOcrItemLote(item) {
 
             // Si no hay texto digital o no se halló fecha, probar OCR sobre página 1 escaneada
             if ((!fechaEncontrada || extractedText.trim().length < 20) && window.Tesseract) {
-              const page1 = await pdf.getPage(1);
+              const page1 = await pdfDocCached.getPage(1);
               const viewport = page1.getViewport({ scale: 2.0 });
               const canvas = document.createElement('canvas');
               const context = canvas.getContext('2d');
@@ -6300,7 +6320,7 @@ async function procesarOcrItemLote(item) {
                 }
               }
             }
-          } else if (window.Tesseract) {
+          } else if (!isPdf && window.Tesseract) {
             // Imagen directa JPG / PNG
             const ocrResImg = await Tesseract.recognize(item.file, 'spa');
             if (ocrResImg && ocrResImg.data && ocrResImg.data.text) {
@@ -6345,17 +6365,32 @@ async function procesarOcrItemLote(item) {
         }
       }
 
+      // Detectar Organismo y Establecimiento por documento (a priori, sin sede global ni fallback a #001)
+      if (!item.sedeManual) {
+        const detSede = detectarOrganismoYSedeDeDocumento(extractedText, item.originalName, gem);
+        if (detSede.cuitDetectado) item.cuitDetectado = detSede.cuitDetectado;
+        if (detSede.nroEstabDetectado) item.nroEstabDetectado = detSede.nroEstabDetectado;
+        if (detSede.estMatch) {
+          item.organismo = detSede.estMatch.organismo;
+          item.estId = detSede.estMatch.id;
+          item.estIdDetectado = detSede.estMatch.id;
+          item.estNombreDetectado = `${detSede.estMatch.nombreEstablecimiento} (${detSede.estMatch.organismo})`;
+          item.sedeDetectadaAuto = true;
+        } else if (detSede.organismoDetectado) {
+          item.organismo = detSede.organismoDetectado;
+          // No asignamos #001 automáticamente si no se identificó la sede específica
+        }
+      }
+
       // Detectar si el PDF es un documento consolidado con múltiples informes/estudios (ej. Índice con Informe + Agua + Carga de Fuego)
       try {
-        const multi = await detectarActividadesMultiplesEnPdf(pdfDocCached, item, (typeof gem !== 'undefined' ? gem : null));
+        const multi = await detectarActividadesMultiplesEnPdf(pdfDocCached, item, gem);
         if (multi && multi.length >= 2) {
-          // Si contiene Informe Técnico/Fotográfico, usarlo como documento principal que aloja el PDF en Drive
           let principal = multi.includes('informe_tecnico') ? 'informe_tecnico' : (multi.includes(item.actTipo) ? item.actTipo : multi[0]);
           item.actTipo = principal;
           if (CATALOGO_ACTIVIDADES[principal]) {
             item.actDetectada = CATALOGO_ACTIVIDADES[principal].nombre;
           }
-          // Las demás actividades detectadas se marcan como vinculadas en el mismo PDF (sin duplicar archivo en Drive)
           item.actividadesExtra = multi.filter(t => t !== principal && t !== 'constancia_visita');
           item.mostrarExtras = true;
         }
@@ -6364,6 +6399,12 @@ async function procesarOcrItemLote(item) {
       }
 
       item.ocrStatus = 'done';
+
+      // Actualizar badge del motor en el modal si Gemini respondió
+      const motorBadge = document.getElementById('fast-motor-badge');
+      if (motorBadge && _geminiLegajoDisponible === true) {
+        motorBadge.innerHTML = '✨ <strong>Motor activo: Gemini IA</strong> + lectura de PDF local (cada archivo detecta su propio Organismo y Establecimiento).';
+      }
 
       // Actualizar tarjeta del item
       actualizarCardItemLote(item);
@@ -6509,70 +6550,294 @@ function toggleActividadExtraLote(itemId, actId) {
 }
 window.toggleActividadExtraLote = toggleActividadExtraLote;
 
+function obtenerOrganismosUnicosLegajo() {
+  const setOrgs = new Set();
+  Object.values(AppState.establecimientos || {}).forEach(e => {
+    if (e && e.organismo && String(e.organismo).trim()) {
+      setOrgs.add(String(e.organismo).trim());
+    }
+  });
+  return Array.from(setOrgs).sort((a, b) => a.localeCompare(b, 'es'));
+}
+
+function obtenerEstablecimientosPorOrganismo(organismo) {
+  if (!organismo) return [];
+  return Object.values(AppState.establecimientos || {})
+    .filter(e => e && (e.organismo === organismo || sonOrganismosCoincidentes(e.organismo, organismo)))
+    .sort((a, b) => {
+      const na = parseInt(a.nroEstab, 10) || 999999;
+      const nb = parseInt(b.nroEstab, 10) || 999999;
+      if (na !== nb) return na - nb;
+      return String(a.nombreEstablecimiento || '').localeCompare(String(b.nombreEstablecimiento || ''), 'es');
+    });
+}
+
+function normalizarTextoDeteccionSede(s) {
+  return String(s || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function detectarOrganismoYSedeDeDocumento(textoPdf, nombreArchivo, gem) {
+  const todosEst = Object.values(AppState.establecimientos || {});
+  const corpusRaw = `${textoPdf || ''} ${nombreArchivo || ''}`;
+  const corpusNorm = normalizarTextoDeteccionSede(corpusRaw);
+  const textoNorm = normalizarTextoDeteccionSede(textoPdf || '');
+
+  // 1. Detectar CUIT (priorizar Gemini IA)
+  let cuitDetectado = '';
+  if (gem && gem.cuit) {
+    cuitDetectado = String(gem.cuit).replace(/\D/g, '');
+  }
+  if (!cuitDetectado || cuitDetectado.length !== 11) {
+    const mCuit = corpusRaw.match(/\b(20|23|24|27|30|33|34)[-\s]?(\d{8})[-\s]?(\d)\b/);
+    if (mCuit) cuitDetectado = `${mCuit[1]}${mCuit[2]}${mCuit[3]}`;
+  }
+
+  // 2. Detectar Organismo (CUIT -> Gemini IA -> alias/nombre en texto)
+  let organismoDetectado = '';
+  if (cuitDetectado && cuitDetectado.length === 11) {
+    const estCuit = todosEst.find(e => String(e.cuit || '').replace(/\D/g, '') === cuitDetectado);
+    if (estCuit && estCuit.organismo) {
+      organismoDetectado = estCuit.organismo;
+    }
+  }
+  const orgsUnicos = obtenerOrganismosUnicosLegajo();
+  if (!organismoDetectado && gem && gem.organismo) {
+    const matchGemOrg = orgsUnicos.find(o => o === gem.organismo || sonOrganismosCoincidentes(o, gem.organismo));
+    if (matchGemOrg) organismoDetectado = matchGemOrg;
+  }
+  if (!organismoDetectado) {
+    for (const o of orgsUnicos) {
+      const oNorm = normalizarTextoDeteccionSede(o);
+      if (oNorm && corpusNorm.includes(oNorm)) {
+        organismoDetectado = o;
+        break;
+      }
+    }
+  }
+  if (!organismoDetectado) {
+    const aliasOrgs = [
+      { re: /\b(jefatura\s+de\s+la?\s*policia|policia\s+de\s+(la\s+provincia\s+de\s+)?entre\s+rios|policia\s+de\s+er)\b|^pol[_\-\s\d]/i, hint: 'POLICIA' },
+      { re: /\badministradora\s+tributaria|\bater\b/i, hint: 'ADMINISTRADORA TRIBUTARIA' },
+      { re: /\bcaja\s+de\s+jubilaciones\b/i, hint: 'CAJA DE JUBILACIONES' },
+      { re: /\bsecretaria\s+de\s+energia\b/i, hint: 'ENERGIA' },
+      { re: /\bente\s+de\s+promocion\b|\burdinarrain\b/i, hint: 'URDINARRAIN' },
+      { re: /\bicab\b|bromatologia/i, hint: 'BROMATOLOGIA' },
+      { re: /\bministerio\s+de\s+gobierno\b/i, hint: 'MINISTERIO DE GOBIERNO' },
+      { re: /\bministerio\s+de\s+salud\b/i, hint: 'MINISTERIO DE SALUD' },
+      { re: /\btribunal\s+de\s+cuentas\b/i, hint: 'TRIBUNAL DE CUENTAS' },
+      { re: /\buader\b|universidad\s+autonoma/i, hint: 'UNIVERSIDAD' }
+    ];
+    for (const al of aliasOrgs) {
+      if (al.re.test(corpusNorm) || al.re.test(nombreArchivo || '')) {
+        const hit = orgsUnicos.find(o => normalizarTextoDeteccionSede(o).includes(al.hint.toLowerCase()));
+        if (hit) {
+          organismoDetectado = hit;
+          break;
+        }
+      }
+    }
+  }
+
+  // 3. Detectar N° de Establecimiento (priorizar Gemini IA -> prefijo explícito en PDF -> nombre archivo)
+  let nroEstabDetectado = '';
+  if (gem && gem.nroEstab !== undefined && gem.nroEstab !== null && String(gem.nroEstab).trim() !== '') {
+    const nGem = parseInt(String(gem.nroEstab).replace(/\D/g, ''), 10);
+    if (!isNaN(nGem) && nGem > 0) nroEstabDetectado = String(nGem);
+  }
+  if (!nroEstabDetectado && textoPdf) {
+    const mNro = textoPdf.match(/(?:ESTAB(?:LECIMIENTO)?|EST\.?|SEDE|DEPENDENCIA)(?:\s*(?:N(?:RO|º|°)?|#))?[\s.:#-]*0*([0-9]{1,4})\b/i);
+    if (mNro) {
+      const nVal = parseInt(mNro[1], 10);
+      if (!isNaN(nVal) && nVal > 0 && !(nVal >= 2020 && nVal <= 2035)) {
+        nroEstabDetectado = String(nVal);
+      }
+    }
+  }
+  if (!nroEstabDetectado && nombreArchivo) {
+    const metaNom = extraerMetadataDeNombreArchivo(nombreArchivo);
+    if (metaNom && metaNom.nroEstab) nroEstabDetectado = String(metaNom.nroEstab);
+  }
+
+  // 4. Resolver establecimiento estrictamente dentro del Organismo detectado
+  let estMatch = null;
+  if (organismoDetectado) {
+    const pool = obtenerEstablecimientosPorOrganismo(organismoDetectado);
+    if (nroEstabDetectado) {
+      const nBusc = parseInt(nroEstabDetectado, 10);
+      estMatch = pool.find(e => parseInt(e.nroEstab, 10) === nBusc) || null;
+    }
+    // Si no hubo match por número y hay texto del PDF, intentar coincidencia por nombre/domicilio distintivo
+    if (!estMatch && textoNorm && textoNorm.length > 30) {
+      const stopWords = new Set(['parana', 'entre', 'rios', 'calle', 'avenida', 'ruta', 'estab', 'establecimiento', 'direccion', 'general', 'division', 'seccion', 'jefatura', 'policia', 'provincia', 'depto', 'departamento', 'sin', 'data', 'norte', 'sur', 'este', 'oeste', 'casa', 'central', 'oficina', 'dependencia']);
+      let mejor = null;
+      let mejorScore = 0;
+      for (const e of pool) {
+        const refNom = normalizarTextoDeteccionSede(`${e.nombreEstablecimiento || ''} ${e.domicilio || ''}`);
+        const tokens = refNom.split(' ').filter(t => t.length >= 5 && !stopWords.has(t));
+        if (tokens.length === 0) continue;
+        let hits = 0;
+        for (const t of tokens) {
+          if (textoNorm.includes(t)) hits++;
+        }
+        if (hits >= 2 && hits > mejorScore) {
+          mejorScore = hits;
+          mejor = e;
+        }
+      }
+      if (mejor) estMatch = mejor;
+    }
+  } else if (nroEstabDetectado) {
+    // Si no se detectó organismo: solo resolver si existe una ÚNICA sede con ese número
+    // o si el nombre de archivo trae prefijo explícito de organismo (ej: POL_041)
+    const nBusc = parseInt(nroEstabDetectado, 10);
+    const matches = todosEst.filter(e => parseInt(e.nroEstab, 10) === nBusc);
+    if (matches.length === 1) {
+      estMatch = matches[0];
+      organismoDetectado = estMatch.organismo;
+    } else if (matches.length > 1 && /\bpol[_\-\s]*0*\d+/i.test(nombreArchivo || '')) {
+      const polHit = matches.find(e => normalizarTextoDeteccionSede(e.organismo).includes('policia'));
+      if (polHit) {
+        estMatch = polHit;
+        organismoDetectado = polHit.organismo;
+      }
+    }
+  }
+
+  return {
+    cuitDetectado,
+    organismoDetectado,
+    nroEstabDetectado,
+    estMatch
+  };
+}
+window.detectarOrganismoYSedeDeDocumento = detectarOrganismoYSedeDeDocumento;
+
 function obtenerSedeDeItemLote(item) {
   if (item && item.estId && AppState.establecimientos[item.estId]) {
     return AppState.establecimientos[item.estId];
   }
-  if (item && item.estIdDetectado && AppState.establecimientos[item.estIdDetectado]) {
-    return AppState.establecimientos[item.estIdDetectado];
-  }
-  return AppState.establecimientos[fastEstIdActual] || null;
+  return null;
 }
 
-function generarOpcionesSedesItemLote(selectedEstId) {
-  const todos = Object.values(AppState.establecimientos || {});
-  todos.sort((a, b) => {
-    const na = parseInt(a.nroEstab, 10) || 999999;
-    const nb = parseInt(b.nroEstab, 10) || 999999;
-    if (na !== nb) return na - nb;
-    return String(a.nombreEstablecimiento || '').localeCompare(String(b.nombreEstablecimiento || ''));
-  });
-  return todos.map(e => {
-    const nro = e.nroEstab ? `#${String(e.nroEstab).padStart(3, '0')} - ` : '';
-    const sel = (e.id === selectedEstId) ? 'selected' : '';
-    return `<option value="${escapeHtml(e.id)}" ${sel}>${escapeHtml(nro + e.nombreEstablecimiento + ' (' + e.organismo + ')')}</option>`;
+function generarOpcionesOrganismosItemLote(selectedOrg) {
+  const orgs = obtenerOrganismosUnicosLegajo();
+  let html = `<option value="">— Seleccionar organismo —</option>`;
+  html += orgs.map(org => {
+    const isSel = selectedOrg && (org === selectedOrg || sonOrganismosCoincidentes(org, selectedOrg));
+    return `<option value="${escapeHtml(org)}" ${isSel ? 'selected' : ''}>${escapeHtml(org)}</option>`;
   }).join('');
+  return html;
 }
+
+function generarOpcionesSedesPorOrganismoItemLote(organismo, selectedEstId) {
+  if (!organismo) {
+    return `<option value="">— Primero elegí un organismo —</option>`;
+  }
+  const pool = obtenerEstablecimientosPorOrganismo(organismo);
+  let html = `<option value="">— Seleccionar establecimiento (${pool.length}) —</option>`;
+  html += pool.map(e => {
+    const nro = e.nroEstab ? `#${String(e.nroEstab).padStart(3, '0')} - ` : '';
+    const loc = e.localidad ? ` (${e.localidad})` : '';
+    const sel = (e.id === selectedEstId) ? 'selected' : '';
+    return `<option value="${escapeHtml(e.id)}" ${sel}>${escapeHtml(nro + e.nombreEstablecimiento + loc)}</option>`;
+  }).join('');
+  return html;
+}
+
+function cambiarOrganismoItemLote(itemId, newOrg) {
+  const item = fastBatchItems.find(it => it.id === itemId);
+  if (!item) return;
+  item.organismo = newOrg || '';
+  item.sedeManual = true;
+  item.sedeDetectadaAuto = false;
+
+  const pool = obtenerEstablecimientosPorOrganismo(item.organismo);
+  item.estId = (pool.length === 1) ? pool[0].id : '';
+
+  const selSede = document.getElementById(`select-sede-${item.id}`);
+  if (selSede) {
+    selSede.innerHTML = generarOpcionesSedesPorOrganismoItemLote(item.organismo, item.estId);
+    selSede.value = item.estId;
+    selSede.disabled = !item.organismo;
+  }
+
+  actualizarEstadoSedeCardLote(item);
+  actualizarPreviewItemLote(item);
+}
+window.cambiarOrganismoItemLote = cambiarOrganismoItemLote;
 
 function cambiarSedeItemLote(itemId, newEstId) {
   const item = fastBatchItems.find(it => it.id === itemId);
-  if (!item || !AppState.establecimientos[newEstId]) return;
-  item.estId = newEstId;
-  item.sedeDetectadaAuto = (item.estIdDetectado && item.estIdDetectado === newEstId);
-  const bar = document.getElementById(`sede-bar-${item.id}`);
-  const lbl = document.getElementById(`sede-lbl-${item.id}`);
-  if (bar) {
-    bar.classList.toggle('sede-auto', Boolean(item.sedeDetectadaAuto));
+  if (!item) return;
+  item.sedeManual = true;
+  if (newEstId && AppState.establecimientos[newEstId]) {
+    item.estId = newEstId;
+    item.organismo = AppState.establecimientos[newEstId].organismo;
+    item.sedeDetectadaAuto = Boolean(item.estIdDetectado && item.estIdDetectado === newEstId);
+    const selOrg = document.getElementById(`select-org-${item.id}`);
+    if (selOrg && selOrg.value !== item.organismo) {
+      selOrg.value = item.organismo;
+    }
+  } else {
+    item.estId = '';
+    item.sedeDetectadaAuto = false;
   }
-  if (lbl) {
-    lbl.innerHTML = item.sedeDetectadaAuto
-      ? '<i class="fa-solid fa-bullseye"></i> Sede detectada:'
-      : '<i class="fa-solid fa-building"></i> Impacta en sede:';
-  }
+  actualizarEstadoSedeCardLote(item);
   actualizarPreviewItemLote(item);
 }
 window.cambiarSedeItemLote = cambiarSedeItemLote;
 
-function actualizarThumbItemLote(item) {
-  const box = document.getElementById(`thumb-item-${item.id}`);
-  if (!box) return;
-  const isPdf = (item.ext === 'pdf');
-  const badgePagTexto = isPdf
-    ? (item.numPages > 0 ? (item.numPages === 1 ? '1 pág' : `${item.numPages} págs`) : 'PDF')
-    : 'IMG';
-  if (item.previewUrl) {
-    box.innerHTML = `
-      <img src="${item.previewUrl}" alt="Vista previa">
-      <span class="preview-page-badge">${badgePagTexto}</span>
-      <div class="preview-zoom-hint">🔍</div>
-    `;
-  } else {
-    box.innerHTML = `
-      <span style="font-size:22px;">${isPdf ? '📄' : '🖼️'}</span>
-      <span class="preview-page-badge">${badgePagTexto}</span>
-      <div class="preview-zoom-hint">🔍</div>
-    `;
+function actualizarEstadoSedeCardLote(item) {
+  const card = document.getElementById(`item-card-${item.id}`);
+  const estItem = obtenerSedeDeItemLote(item);
+  if (card) {
+    card.classList.toggle('sede-ok', Boolean(estItem));
+    card.classList.toggle('missing-sede', !estItem);
   }
+  const sedeStatusEl = document.getElementById(`sede-status-lbl-${item.id}`);
+  if (sedeStatusEl) {
+    if (estItem && item.sedeDetectadaAuto) {
+      sedeStatusEl.innerHTML = `<span style="color:#065F46;font-weight:700;">🎯 Detectada automáticamente</span>`;
+    } else if (estItem) {
+      sedeStatusEl.innerHTML = `<span style="color:#0F4C5C;font-weight:700;">✓ Sede seleccionada</span>`;
+    } else if (item.organismo) {
+      sedeStatusEl.innerHTML = `<span style="color:#B45309;font-weight:700;">⚠ Elegí el establecimiento</span>`;
+    } else {
+      sedeStatusEl.innerHTML = `<span style="color:#B45309;font-weight:700;">⚠ Elegí organismo y establecimiento</span>`;
+    }
+  }
+}
+
+function actualizarThumbItemLote(item) {
+  // Vista previa ahora se muestra en el panel lateral completo (.pdf-pane)
+}
+
+function renderOcrBadgeHtmlLote(item) {
+  if (item.ocrStatus === 'processing') {
+    return `<span id="ocr-badge-${item.id}" class="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full"><i class="fa-solid fa-spinner fa-spin text-amber-600"></i> Analizando IA...</span>`;
+  }
+  if (item.actDetectada || item.fechaDetectada || item.nroEstabDetectado || item.ocrSource === 'gemini') {
+    let desc = [];
+    if (item.ocrSource === 'gemini') desc.push('Gemini IA');
+    if (item.nroEstabDetectado) desc.push(`Sede #${item.nroEstabDetectado}`);
+    if (item.actDetectada) desc.push(`${item.actDetectada}`);
+    if (item.fechaDetectada) desc.push(`${formatearFechaDdmmaaa(item.fechaDetectada)}`);
+    const badgeCls = item.ocrSource === 'gemini'
+      ? 'text-emerald-800 bg-emerald-50 border-emerald-200'
+      : 'text-purple-800 bg-purple-50 border-purple-200';
+    const iconCls = item.ocrSource === 'gemini' ? 'text-emerald-600' : 'text-purple-600';
+    const titleTip = item.ocrSource === 'gemini'
+      ? `Gemini IA${item.ocrMotivo ? ': ' + item.ocrMotivo : ''}`
+      : 'Detectado por nombre / PDF local';
+    return `<span id="ocr-badge-${item.id}" class="inline-flex items-center gap-1 text-[11px] font-semibold ${badgeCls} border px-2 py-0.5 rounded-full" title="${escapeHtml(titleTip)}"><i class="fa-solid fa-wand-magic-sparkles ${iconCls}"></i> ${escapeHtml(desc.join(' • '))}</span>`;
+  }
+  return `<span id="ocr-badge-${item.id}" class="inline-flex items-center gap-1 text-[11px] text-slate-500 bg-slate-100 px-2 py-0.5 rounded-full">Manual</span>`;
 }
 
 function renderFastBatchList() {
@@ -6602,34 +6867,14 @@ function renderFastBatchList() {
     const isPdf = (item.ext === 'pdf');
     const iconClass = isPdf ? 'fa-solid fa-file-pdf text-red-600' : 'fa-solid fa-file-image text-emerald-600';
     const sizeKb = Math.round(item.size / 1024);
-    const badgePagTexto = isPdf
-      ? (item.numPages > 0 ? (item.numPages === 1 ? '1 pág' : `${item.numPages} págs`) : 'PDF')
-      : 'IMG';
+    const pagMeta = isPdf && item.numPages > 0 ? ` · ${item.numPages} ${item.numPages === 1 ? 'pág' : 'págs'}` : '';
+    const cuitMeta = item.cuitDetectado ? ` · CUIT ${item.cuitDetectado}` : '';
 
-    const codedName = estItem ? generarCodigoArchivo(estItem.organismo, estItem.nroEstab, item.actTipo, item.fecha, item.detalle || 'Informe', item.ext) : 'Seleccioná establecimiento';
+    const codedName = estItem
+      ? generarCodigoArchivo(estItem.organismo, estItem.nroEstab, item.actTipo, item.fecha, item.detalle || 'Informe', item.ext)
+      : 'Asigná Organismo y Establecimiento para generar el nombre';
 
-    let ocrBadgeHtml = '';
-    if (item.ocrStatus === 'processing') {
-      ocrBadgeHtml = `<span id="ocr-badge-${item.id}" class="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full"><i class="fa-solid fa-spinner fa-spin text-amber-600"></i> Analizando IA...</span>`;
-    } else if (item.actDetectada || item.fechaDetectada || item.nroEstabDetectado) {
-      let desc = [];
-      if (item.ocrSource === 'gemini') desc.push('Gemini IA');
-      if (item.nroEstabDetectado) desc.push(`Sede #${item.nroEstabDetectado}`);
-      if (item.actDetectada) desc.push(`${item.actDetectada}`);
-      if (item.fechaDetectada) {
-        desc.push(`${formatearFechaDdmmaaa(item.fechaDetectada)}`);
-      }
-      const badgeCls = item.ocrSource === 'gemini'
-        ? 'text-emerald-800 bg-emerald-50 border-emerald-200'
-        : 'text-purple-800 bg-purple-50 border-purple-200';
-      const iconCls = item.ocrSource === 'gemini' ? 'text-emerald-600' : 'text-purple-600';
-      const titleTip = item.ocrSource === 'gemini'
-        ? `Gemini IA${item.ocrMotivo ? ': ' + item.ocrMotivo : ''}`
-        : 'Detectado por nombre / OCR local';
-      ocrBadgeHtml = `<span id="ocr-badge-${item.id}" class="inline-flex items-center gap-1 text-[11px] font-semibold ${badgeCls} border px-2 py-0.5 rounded-full" title="${escapeHtml(titleTip)}"><i class="fa-solid fa-wand-magic-sparkles ${iconCls}"></i> ${escapeHtml(desc.join(' • '))}</span>`;
-    } else {
-      ocrBadgeHtml = `<span id="ocr-badge-${item.id}" class="inline-flex items-center gap-1 text-[11px] text-slate-500 bg-slate-100 px-2 py-0.5 rounded-full">Manual</span>`;
-    }
+    const ocrBadgeHtml = renderOcrBadgeHtmlLote(item);
 
     let uploadStatusHtml = '';
     if (item.uploadStatus === 'uploading') {
@@ -6641,77 +6886,88 @@ function renderFastBatchList() {
     }
 
     const esDup = Boolean(estItem && buscarActividadDuplicada(estItem.id, item.actTipo, item.fecha));
-    const dupBadgeHtml = esDup 
+    const dupBadgeHtml = esDup
       ? `<span class="inline-flex items-center gap-1 text-[11px] font-bold text-amber-800 bg-amber-100 border border-amber-300 px-2 py-0.5 rounded-full" title="Ya existe este tipo de documento en esta fecha para la sede #${estItem.nroEstab || ''}"><i class="fa-solid fa-triangle-exclamation"></i> Duplicado</span>`
       : '';
 
     const fechaValor = item.fechaDdmmaaa || formatearFechaDdmmaaa(item.fecha);
-    const sedeAuto = Boolean(item.sedeDetectadaAuto && estItem);
-    const thumbInner = item.previewUrl
-      ? `<img src="${item.previewUrl}" alt="Vista previa"><span class="preview-page-badge">${badgePagTexto}</span><div class="preview-zoom-hint">🔍</div>`
-      : `<span style="font-size:22px;">${isPdf ? '📄' : '🖼️'}</span><span class="preview-page-badge">${badgePagTexto}</span><div class="preview-zoom-hint">🔍</div>`;
+    const isActive = (item.id === fastPreviewUid);
+    const estadoCls = estItem ? 'sede-ok' : 'missing-sede';
+    const sedeStatusHtml = estItem && item.sedeDetectadaAuto
+      ? `<span style="color:#065F46;font-weight:700;">🎯 Detectada automáticamente</span>`
+      : estItem
+        ? `<span style="color:#0F4C5C;font-weight:700;">✓ Sede seleccionada</span>`
+        : item.organismo
+          ? `<span style="color:#B45309;font-weight:700;">⚠ Elegí el establecimiento</span>`
+          : `<span style="color:#B45309;font-weight:700;">⚠ Elegí organismo y establecimiento</span>`;
 
     html += `
-      <div id="item-card-${item.id}" class="fast-batch-item-card" style="flex-direction:row;align-items:flex-start;gap:12px;">
-        <!-- Miniatura interactiva (igual a IAPSER Gerenciadas) -->
-        <div id="thumb-item-${item.id}" class="preview-thumb-box" onclick="abrirVisorDesdeLote('${item.id}')" title="Hacé clic para abrir en el visor ampliado">
-          ${thumbInner}
+      <div id="item-card-${item.id}" data-uid="${item.id}" class="bitem-card ${estadoCls} ${isActive ? 'active' : ''}">
+        <!-- Cabecera compacta: archivo + metadata + badges + Ver + Quitar -->
+        <div class="bitem-head">
+          <div style="display:flex;align-items:center;gap:7px;min-width:0;flex:1;">
+            <span style="color:${isPdf ? '#DC2626' : '#059669'};flex-shrink:0;"><i class="${iconClass}"></i></span>
+            <div style="min-width:0;flex:1;">
+              <div style="font-size:12.5px;font-weight:700;color:var(--text-main);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escapeHtml(item.originalName)}">${escapeHtml(item.originalName)}</div>
+              <div style="font-size:11px;color:var(--text-muted);">${sizeKb} KB${pagMeta}${cuitMeta} · <span id="sede-status-lbl-${item.id}">${sedeStatusHtml}</span></div>
+            </div>
+          </div>
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;flex-shrink:0;">
+            <div id="container-dup-badge-${item.id}">${dupBadgeHtml}</div>
+            <div id="container-ocr-badge-${item.id}">${ocrBadgeHtml}</div>
+            <div id="container-upload-status-${item.id}">${uploadStatusHtml}</div>
+            <button type="button" onclick="verDocLote('${item.id}')" class="chip" style="min-height:26px;padding:2px 9px;font-size:11px;font-weight:700;color:#0F4C5C;border-color:#B8D4DC;background:#EBF3F5;cursor:pointer;" title="Previsualizar este archivo al lado">
+              👁 Ver
+            </button>
+            <button type="button" onclick="eliminarItemLote('${item.id}')" title="Quitar este archivo de la cola" class="fast-item-del-btn" style="font-size:14px;">
+              ✕
+            </button>
+          </div>
         </div>
 
-        <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:7px;">
-          <!-- Fila 1: Cabecera compacta (nombre + peso a la izquierda, Ampliar + badges OCR y tachito a la derecha) -->
-          <div class="fast-item-row-header">
-            <div class="fast-item-title-box">
-              <span class="w-5 h-5 rounded flex items-center justify-center text-sm shrink-0" style="color: ${isPdf ? '#DC2626' : '#059669'};">
-                <i class="${iconClass}"></i>
-              </span>
-              <span class="fast-item-name" title="${escapeHtml(item.originalName)}">${escapeHtml(item.originalName)}</span>
-              <span class="fast-item-size">(${sizeKb} KB)</span>
-            </div>
-            <div class="fast-item-actions-box">
-              <button type="button" onclick="abrirVisorDesdeLote('${item.id}')" class="chip" style="min-height:22px;padding:1px 8px;font-size:10.5px;font-weight:700;color:#0F4C5C;border-color:#B8D4DC;background:#EBF3F5;cursor:pointer;" title="Previsualizar documento en pantalla grande">
-                🔍 Ampliar
-              </button>
-              <div id="container-dup-badge-${item.id}">${dupBadgeHtml}</div>
-              <div id="container-ocr-badge-${item.id}">${ocrBadgeHtml}</div>
-              <div id="container-upload-status-${item.id}">${uploadStatusHtml}</div>
-              <button type="button" onclick="eliminarItemLote('${item.id}')" title="Quitar este archivo de la cola" class="fast-item-del-btn">
-                <i class="fa-solid fa-trash-can"></i>
-              </button>
-            </div>
-          </div>
-
-          <!-- Fila Sede Destino real del item (auto-detectada si el archivo la identifica) -->
-          <div id="sede-bar-${item.id}" class="fast-item-sede-bar ${sedeAuto ? 'sede-auto' : ''}">
-            <span id="sede-lbl-${item.id}" style="font-weight:700;white-space:nowrap;display:inline-flex;align-items:center;gap:4px;">
-              ${sedeAuto ? '<i class="fa-solid fa-bullseye"></i> Sede detectada:' : '<i class="fa-solid fa-building"></i> Impacta en sede:'}
-            </span>
-            <select id="select-sede-${item.id}" onchange="cambiarSedeItemLote('${item.id}', this.value)" title="Sede donde impactará este documento">
-              ${generarOpcionesSedesItemLote(estItem ? estItem.id : '')}
+        <!-- Fila 1: Organismo + Establecimiento (estrictamente vinculado al organismo) -->
+        <div class="bitem-grid-2">
+          <div class="bitem-field">
+            <label for="select-org-${item.id}">Organismo *</label>
+            <select id="select-org-${item.id}" class="input-select" onchange="cambiarOrganismoItemLote('${item.id}', this.value)">
+              ${generarOpcionesOrganismosItemLote(item.organismo)}
             </select>
           </div>
+          <div class="bitem-field">
+            <label for="select-sede-${item.id}">Establecimiento / Sede *</label>
+            <select id="select-sede-${item.id}" class="input-select" onchange="cambiarSedeItemLote('${item.id}', this.value)" ${!item.organismo ? 'disabled' : ''}>
+              ${generarOpcionesSedesPorOrganismoItemLote(item.organismo, item.estId)}
+            </select>
+          </div>
+        </div>
 
-          <!-- Fila 2: Formulario compacto en una sola línea horizontal: Tipo Doc + Fecha + Código Drive -->
-          <div class="fast-item-row-fields">
-            <div>
-              <select id="select-tipo-${item.id}" class="input-select" onchange="cambiarTipoItemLote('${item.id}', this.value)">
-                ${generarOpcionesActividades(item.actTipo)}
-              </select>
-            </div>
+        <!-- Fila 2: Tipo de documento + Fecha -->
+        <div class="bitem-grid-2">
+          <div class="bitem-field">
+            <label for="select-tipo-${item.id}">Tipo de documento *</label>
+            <select id="select-tipo-${item.id}" class="input-select" onchange="cambiarTipoItemLote('${item.id}', this.value)">
+              ${generarOpcionesActividades(item.actTipo)}
+            </select>
+          </div>
+          <div class="bitem-field">
+            <label for="input-fecha-${item.id}">Fecha (DD/MM/AAAA) *</label>
             <div style="position:relative;">
               <input type="text" id="input-fecha-${item.id}" class="input-text font-mono" placeholder="DD/MM/AAAA" maxlength="10" value="${fechaValor}" oninput="formatearFechaInputLote('${item.id}', this)" onblur="validarFechaInputLote('${item.id}', this)" style="padding-right:26px;">
               <span style="position:absolute;right:8px;top:50%;transform:translateY(-50%);color:#94a3b8;pointer-events:none;font-size:11px;"><i class="fa-regular fa-calendar"></i></span>
             </div>
-            <div class="fast-item-drive-tag" title="Nombre codificado oficial para Drive: ${escapeHtml(codedName)}">
-              <i class="fa-solid fa-tag" style="color:var(--primary);font-size:10px;flex-shrink:0;"></i>
-              <span id="preview-item-${item.id}" style="overflow:hidden;text-overflow:ellipsis;">${escapeHtml(codedName)}</span>
-            </div>
           </div>
+        </div>
 
-          <!-- Fila 3: Actividades adicionales incluidas en este mismo PDF (documento consolidado) -->
-          <div id="container-extras-${item.id}">
-            ${renderExtrasHtmlItemLote(item)}
-          </div>
+        <!-- Nombre oficial codificado en Google Drive -->
+        <div class="bitem-drive-bar" title="Nombre codificado oficial para Drive: ${escapeHtml(codedName)}">
+          <i class="fa-solid fa-tag" style="color:var(--primary);font-size:10px;flex-shrink:0;"></i>
+          <span style="color:var(--text-muted);font-family:inherit;font-size:10.5px;flex-shrink:0;">Archivo Drive:</span>
+          <strong id="preview-item-${item.id}" style="overflow:hidden;text-overflow:ellipsis;">${escapeHtml(codedName)}</strong>
+        </div>
+
+        <!-- Actividades adicionales incluidas en este mismo PDF (documento consolidado) -->
+        <div id="container-extras-${item.id}">
+          ${renderExtrasHtmlItemLote(item)}
         </div>
       </div>
     `;
@@ -6721,9 +6977,22 @@ function renderFastBatchList() {
 }
 
 function actualizarCardItemLote(item) {
+  const selectOrg = document.getElementById(`select-org-${item.id}`);
+  const selectSede = document.getElementById(`select-sede-${item.id}`);
   const selectTipo = document.getElementById(`select-tipo-${item.id}`);
   const inputFecha = document.getElementById(`input-fecha-${item.id}`);
   const containerBadge = document.getElementById(`container-ocr-badge-${item.id}`);
+
+  if (selectOrg) {
+    selectOrg.innerHTML = generarOpcionesOrganismosItemLote(item.organismo);
+    selectOrg.value = item.organismo || '';
+  }
+  if (selectSede) {
+    selectSede.innerHTML = generarOpcionesSedesPorOrganismoItemLote(item.organismo, item.estId);
+    selectSede.value = item.estId || '';
+    selectSede.disabled = !item.organismo;
+  }
+  actualizarEstadoSedeCardLote(item);
 
   if (selectTipo && item.actTipo) {
     selectTipo.value = item.actTipo;
@@ -6731,31 +7000,8 @@ function actualizarCardItemLote(item) {
   if (inputFecha) {
     inputFecha.value = item.fechaDdmmaaa || formatearFechaDdmmaaa(item.fecha);
   }
-
   if (containerBadge) {
-    let ocrBadgeHtml = '';
-    if (item.ocrStatus === 'processing') {
-      ocrBadgeHtml = `<span class="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full"><i class="fa-solid fa-spinner fa-spin text-amber-600"></i> Analizando IA...</span>`;
-    } else if (item.actDetectada || item.fechaDetectada || item.nroEstabDetectado) {
-      let desc = [];
-      if (item.ocrSource === 'gemini') desc.push('Gemini IA');
-      if (item.nroEstabDetectado) desc.push(`Sede #${item.nroEstabDetectado}`);
-      if (item.actDetectada) desc.push(`${item.actDetectada}`);
-      if (item.fechaDetectada) {
-        desc.push(`${formatearFechaDdmmaaa(item.fechaDetectada)}`);
-      }
-      const badgeCls = item.ocrSource === 'gemini'
-        ? 'text-emerald-800 bg-emerald-50 border-emerald-200'
-        : 'text-purple-800 bg-purple-50 border-purple-200';
-      const iconCls = item.ocrSource === 'gemini' ? 'text-emerald-600' : 'text-purple-600';
-      const titleTip = item.ocrSource === 'gemini'
-        ? `Gemini IA${item.ocrMotivo ? ': ' + item.ocrMotivo : ''}`
-        : 'Detectado por nombre / OCR local';
-      ocrBadgeHtml = `<span class="inline-flex items-center gap-1 text-[11px] font-semibold ${badgeCls} border px-2 py-0.5 rounded-full" title="${escapeHtml(titleTip)}"><i class="fa-solid fa-wand-magic-sparkles ${iconCls}"></i> ${escapeHtml(desc.join(' • '))}</span>`;
-    } else {
-      ocrBadgeHtml = `<span class="inline-flex items-center gap-1 text-[11px] text-slate-500 bg-slate-100 px-2 py-0.5 rounded-full">Manual</span>`;
-    }
-    containerBadge.innerHTML = ocrBadgeHtml;
+    containerBadge.innerHTML = renderOcrBadgeHtmlLote(item);
   }
 
   const contExtras = document.getElementById(`container-extras-${item.id}`);
@@ -6831,13 +7077,12 @@ window.cambiarFechaItemLote = cambiarFechaItemLote;
 function actualizarPreviewItemLote(item) {
   const estItem = obtenerSedeDeItemLote(item);
   const span = document.getElementById(`preview-item-${item.id}`);
-  const selSede = document.getElementById(`select-sede-${item.id}`);
-  if (selSede && estItem && !item.estId) {
-    selSede.value = estItem.id;
-  }
   if (span) {
     if (!estItem) {
-      span.textContent = 'Seleccioná un establecimiento';
+      span.textContent = 'Asigná Organismo y Establecimiento para generar el nombre';
+      if (span.parentElement) {
+        span.parentElement.title = 'Asigná Organismo y Establecimiento para generar el nombre oficial';
+      }
     } else {
       const coded = generarCodigoArchivo(estItem.organismo, estItem.nroEstab, item.actTipo, item.fecha, item.detalle || 'Informe', item.ext);
       span.textContent = coded;
@@ -6856,16 +7101,32 @@ function actualizarPreviewItemLote(item) {
 }
 
 function eliminarItemLote(itemId) {
+  const removed = fastBatchItems.find(it => it.id === itemId);
+  if (removed && removed.blobUrl) {
+    try { URL.revokeObjectURL(removed.blobUrl); } catch (e) {}
+  }
   fastBatchItems = fastBatchItems.filter(it => it.id !== itemId);
+  if (fastPreviewUid === itemId) {
+    fastPreviewUid = fastBatchItems.length > 0 ? fastBatchItems[0].id : '';
+  }
   renderFastBatchList();
+  renderPreviewMasivaLegajo(true);
 }
 window.eliminarItemLote = eliminarItemLote;
 
 function limpiarLoteSubidaRapida() {
   if (fastBatchItems.length === 0) return;
   if (confirm('¿Deseás vaciar todos los archivos agregados a esta cola?')) {
+    fastBatchItems.forEach(it => {
+      if (it.blobUrl) {
+        try { URL.revokeObjectURL(it.blobUrl); } catch (e) {}
+      }
+    });
     fastBatchItems = [];
+    fastPreviewUid = '';
+    fastRenderedPreviewUid = '';
     renderFastBatchList();
+    renderPreviewMasivaLegajo(true);
   }
 }
 window.limpiarLoteSubidaRapida = limpiarLoteSubidaRapida;
@@ -6884,7 +7145,7 @@ async function guardarLoteSubidaRapida() {
     const it = fastBatchItems[i];
     const estItem = obtenerSedeDeItemLote(it);
     if (!estItem) {
-      alert(`El archivo "${it.originalName}" no tiene un establecimiento de destino asignado.`);
+      alert(`El archivo "${it.originalName}" no tiene Organismo/Establecimiento asignado. Seleccionalo antes de subir.`);
       return;
     }
     let iso = it.fecha;
@@ -7283,7 +7544,14 @@ async function guardarLoteSubidaRapida() {
   mostrarToast(`🎉 ¡Bloque de ${exitosos} documento(s) subido con éxito a ${resumenToast}!`);
 
   setTimeout(() => {
+    fastBatchItems.forEach(it => {
+      if (it.blobUrl) {
+        try { URL.revokeObjectURL(it.blobUrl); } catch (e) {}
+      }
+    });
     fastBatchItems = [];
+    fastPreviewUid = '';
+    fastRenderedPreviewUid = '';
     if (progBox) progBox.classList.add('hidden');
     cerrarModal('modal-subida-rapida-general');
   }, 1600);
